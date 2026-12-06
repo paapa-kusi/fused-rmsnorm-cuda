@@ -1,4 +1,4 @@
-"""Plan or run the local RTX 2070 FP16 RMSNorm comparison and optional Nsight Compute pass."""
+"""Plan or run the SM75 FP16 RMSNorm comparison and optional Nsight Compute pass."""
 
 import argparse
 import builtins
@@ -27,11 +27,16 @@ import traceback
 ROOT = Path(__file__).resolve().parent
 PROTOCOL = "rtx2070-fp16-rmsnorm-roofline-v1"
 DEVICE_NAME, CAPABILITY = "NVIDIA GeForce RTX 2070", (7, 5)
-L2_BYTES, EVICTION_BYTES, PEAK_GB_S = 4 * 2**20, 16 * 2**20, 448
+L2_BYTES, EVICTION_BYTES = 4 * 2**20, 16 * 2**20
+DEVICES = {
+    "rtx2070": (DEVICE_NAME, PROTOCOL, 448, ("Windows", "Linux")),
+    "t4": ("Tesla T4", "tesla-t4-fp16-rmsnorm-roofline-v1", 320, ("Linux",)),
+}
 EPSILON, ATOL, RTOL = 1e-5, 0.002, 0.001
 SEED, ROUNDS, WARMUPS, RESOLUTION_US = 207575, 120, 12, 0.5
 SHAPES = tuple((r, w) for r in (1, 16, 128, 1024, 4096) for w in (4096, 8192))
 MODES = ("eager", "graph")
+PROFILER_REPLAY = {"eager": "application", "graph": "kernel"}
 CUSTOM = ("custom_split", "custom_fused", "candidate_shuffle", "candidate_vector")
 OPTIONAL = ("torch_compile", "vllm_cuda", "liger_rms")
 BASELINES = (*CUSTOM, "torch_native")
@@ -81,14 +86,15 @@ def footprint(rows, width):
     }
 
 
-def plan():
+def plan(target="rtx2070"):
+    name, protocol, peak, hosts = DEVICES[target]
     return {
-        "protocol": PROTOCOL,
+        "protocol": protocol,
         "status": "plan only",
         "device": {
-            "name": DEVICE_NAME, "capability": CAPABILITY, "visible_devices": 1,
-            "supported_hosts": ["Windows", "Linux"], "l2_bytes": L2_BYTES,
-            "physical_peak_gb_s": PEAK_GB_S,
+            "name": name, "capability": CAPABILITY, "visible_devices": 1,
+            "supported_hosts": list(hosts), "l2_bytes": L2_BYTES,
+            "physical_peak_gb_s": peak,
         },
         "dtype": "float16",
         "native_bfloat16": {"status": "unsupported", "reason": "SM75 lacks native BF16"},
@@ -138,7 +144,7 @@ def plan():
             "eligible": "Custom-arm cases with live x + residual + weight footprint greater than the 4 MiB L2.",
             "throughput_basis": "Measured DRAM read and write bytes divided by summed active profiled GPU duration.",
             "metrics": METRICS,
-            "replay_mode": "application", "cache_control": "none", "clock_control": "none",
+            "replay_mode": PROFILER_REPLAY.copy(), "cache_control": "none", "clock_control": "none",
             "graph_profiling": "retain graph-level reports with counter results N/A until kernel membership is verified",
             "unresolved": "Missing profiler, permission, metrics or target evidence leaves roofline N/A.",
             "source": "https://docs.nvidia.com/nsight-compute/ProfilingGuide/",
@@ -205,8 +211,8 @@ _NCU_WIDE = {"ID", *METRICS}
 _NCU_BYTES = {"byte": 1, "Kbyte": 1e3, "Mbyte": 1e6, "Gbyte": 1e9}
 _NCU_UNITS = {
     METRICS[0]: _NCU_BYTES, METRICS[1]: _NCU_BYTES,
-    METRICS[2]: {"nsecond": 1, "usecond": 1e3, "msecond": 1e6, "second": 1e9},
-    METRICS[3]: {"cycle/second": 1e-6, "Kcycle/second": 1e-3, "Mcycle/second": 1,
+    METRICS[2]: {"ns": 1, "nsecond": 1, "usecond": 1e3, "msecond": 1e6, "second": 1e9},
+    METRICS[3]: {"hz": 1e-6, "cycle/second": 1e-6, "Kcycle/second": 1e-3, "Mcycle/second": 1,
                  "Gcycle/second": 1e3, "cycle/nsecond": 1e3, "cycle/usecond": 1},
 }
 
@@ -398,10 +404,11 @@ def command(argv, *, output=None, env=None, timeout=30, check=True, include_stde
     return result.returncode, stdout + stderr if include_stderr else stdout
 
 
-def require_device():
+def require_device(target="rtx2070"):
+    name, _, peak, hosts = DEVICES[target]
     system = platform.system()
-    if system not in ("Windows", "Linux"):
-        raise GuardError(f"Expected native Windows or Linux with RTX 2070 CUDA; found {system}")
+    if system not in hosts:
+        raise GuardError(f"Expected native {' or '.join(hosts)} with {name} CUDA; found {system}")
     if sys.byteorder != "little":
         raise GuardError("Canonical input digests require a little-endian host")
     try:
@@ -416,8 +423,8 @@ def require_device():
     if count != 1:
         raise GuardError(f"Expected one visible CUDA device; found {count}")
     props = torch.cuda.get_device_properties(0)
-    if props.name != DEVICE_NAME or (props.major, props.minor) != CAPABILITY:
-        raise GuardError(f"Expected {DEVICE_NAME} sm_75; found {props.name} sm_{props.major}{props.minor}")
+    if props.name != name or (props.major, props.minor) != CAPABILITY:
+        raise GuardError(f"Expected {name} sm_75; found {props.name} sm_{props.major}{props.minor}")
     if not callable(getattr(torch.nn.functional, "rms_norm", None)):
         raise GuardError("Installed Torch lacks torch.nn.functional.rms_norm")
     observed_l2 = getattr(props, "L2_cache_size", None)
@@ -427,7 +434,7 @@ def require_device():
         "name": props.name, "capability": list(CAPABILITY), "total_memory_bytes": props.total_memory,
         "uuid": str(props.uuid) if getattr(props, "uuid", None) else None,
         "l2_bytes_specification": L2_BYTES, "l2_bytes_reported_by_torch": observed_l2,
-        "physical_peak_gb_s_specification": PEAK_GB_S, "torch": torch.__version__,
+        "physical_peak_gb_s_specification": peak, "torch": torch.__version__,
         "torch_cuda": torch.version.cuda, "torch_git_version": getattr(torch.version, "git_version", None),
         "torch_build_config": torch.__config__.show(), "python": sys.version, "platform": platform.platform(),
     }
@@ -962,8 +969,8 @@ def run_timings(torch, output, arms, eligibility):
     return summarize(all_records), exclusions
 
 
-def profile_target(output, case_index, method, mode):
-    torch, device = require_device()
+def profile_target(output, case_index, method, mode, target="rtx2070"):
+    torch, device = require_device(target)
     from torch.cuda.profiler import profile as cuda_profile
     start_device = json.loads((output / "runtime.json").read_text(encoding="utf-8"))["device"]
     if device != start_device:
@@ -990,7 +997,8 @@ def profile_target(output, case_index, method, mode):
             stream.synchronize()
 
 
-def run_profiles(output):
+def run_profiles(output, target="rtx2070"):
+    _, _, peak, _ = DEVICES[target]
     ncu = shutil.which("ncu")
     if not ncu:
         return {"status": "unavailable", "reason": "Nsight Compute CLI ncu was not found on PATH"}
@@ -1001,10 +1009,9 @@ def run_profiles(output):
         _, version = command([ncu, "--version"], output=directory / "version")
     except GuardError as error:
         return {"status": "unavailable", "reason": str(error)}
-    config = [
-        "--replay-mode", "application", "--cache-control", "none", "--clock-control", "none",
-        "--graph-profiling", "graph", "--profile-from-start", "off",
-    ]
+    config = ["--cache-control", "none", "--clock-control", "none", "--profile-from-start", "off"]
+    replay_options = {mode: ["--replay-mode", replay] for mode, replay in PROFILER_REPLAY.items()}
+    replay_options["graph"].extend(["--graph-profiling", "graph"])
     for mode in MODES:
         for index, (rows, width) in enumerate(SHAPES):
             working_set = footprint(rows, width)
@@ -1015,8 +1022,8 @@ def run_profiles(output):
                 report = stem.with_suffix(".ncu-rep")
                 row = {"case": index, "mode": mode, "method": method, **working_set}
                 argv = [
-                    ncu, *config, "--metrics", ",".join(METRICS), "--export", stem,
-                    *python_child("--_profile-target", str(index), method, mode, "--output", output),
+                    ncu, *config, *replay_options[mode], "--metrics", ",".join(METRICS), "--export", stem,
+                    *python_child("--_profile-target", str(index), method, mode, "--output", output, "--device", target),
                 ]
                 try:
                     command(argv, output=stem, timeout=240)
@@ -1043,7 +1050,7 @@ def run_profiles(output):
                         counters = parse_ncu(raw, len(expected), expected_kernel_names=expected)
                         row.update({
                             "status": "counter_verified", **counters,
-                            "fraction_of_spec_peak": counters["achieved_dram_gb_s"] / PEAK_GB_S,
+                            "fraction_of_spec_peak": counters["achieved_dram_gb_s"] / peak,
                         })
                 except (GuardError, ValueError, OSError) as error:
                     row.update({"status": "unavailable", "reason": str(error)})
@@ -1051,30 +1058,30 @@ def run_profiles(output):
                     append_jsonl(directory / "counters.jsonl", [row])
                     return {
                         "status": "incomplete", "reason": "Stopped profiling after the first failed target",
-                        "version": version.strip(), "options": config, "targets": profile_rows,
+                        "version": version.strip(), "options": config, "replay_options": replay_options, "targets": profile_rows,
                     }
                 profile_rows.append(row)
                 append_jsonl(directory / "counters.jsonl", [row])
     status = "partial" if any(row["status"] == "identity_unverified" for row in profile_rows) else "completed"
-    return {"status": status, "version": version.strip(), "options": config, "targets": profile_rows}
+    return {"status": status, "version": version.strip(), "options": config, "replay_options": replay_options, "targets": profile_rows}
 
 
-def run_live(output, requested, liger_version, profile):
+def run_live(output, requested, liger_version, profile, target="rtx2070"):
     output.mkdir()
-    frozen = plan()
+    frozen = plan(target)
     write_json(output / "invocation.json", {
         "pid": os.getpid(), "argv": list(sys.orig_argv), "cwd": str(Path.cwd()),
         "utc": utc_now(), "plan": frozen,
     })
     try:
-        torch, device = require_device()
+        torch, device = require_device(target)
         toolchain = require_toolchain(torch, logs=output)
         write_json(output / "runtime.json", {"device": device, "toolchain": toolchain})
         before = telemetry(device, output / "nvidia-smi-before")
         env = {**os.environ, "TORCH_CUDA_ARCH_LIST": "7.5"}
         for source, name in BUILD_NAMES.items():
             command(
-                python_child("--_build-extension", source, "--output", output),
+                python_child("--_build-extension", source, "--output", output, "--device", target),
                 output=output / (name + "-build"), env=env, timeout=600,
             )
         arms = custom_arms(output)
@@ -1097,11 +1104,11 @@ def run_live(output, requested, liger_version, profile):
         after = telemetry(device, output / "nvidia-smi-after")
         if source_hashes() != frozen["source_sha256"]:
             raise GuardError("Benchmark sources changed while timing")
-        roofline = run_profiles(output) if profile else {"status": "not_requested"}
+        roofline = run_profiles(output, target) if profile else {"status": "not_requested"}
         if source_hashes() != frozen["source_sha256"]:
             raise GuardError("Benchmark sources changed while profiling")
         receipt = {
-            "status": "completed", "protocol": PROTOCOL, "origin": "physical-run",
+            "status": "completed", "protocol": frozen["protocol"], "origin": "physical-run",
             "pid": os.getpid(), "device": device, "toolchain": toolchain,
             "clock_snapshots": {"before": before, "after": after},
             "arm_eligibility": eligibility, "parity_exclusions": exclusions,
@@ -1122,6 +1129,7 @@ def main(argv=None):
     mode.add_argument("--run", action="store_true", help="build, verify parity, and time the matrix on the gated CUDA host")
     mode.add_argument("--_build-extension", choices=BUILD_NAMES, help=argparse.SUPPRESS)
     mode.add_argument("--_profile-target", nargs=3, metavar=("CASE", "METHOD", "MODE"), help=argparse.SUPPRESS)
+    parser.add_argument("--device", choices=DEVICES, default="rtx2070")
     parser.add_argument("--output", type=Path, help="new output directory, required for --run")
     parser.add_argument("--optional-arm", action="append", choices=OPTIONAL, default=[])
     parser.add_argument("--liger-version", help="exact installed liger-kernel version for --optional-arm liger_rms")
@@ -1141,25 +1149,25 @@ def main(argv=None):
     try:
         if child:
             invocation = json.loads((args.output / "invocation.json").read_text(encoding="utf-8"))
-            if source_hashes() != invocation["plan"]["source_sha256"]:
-                raise GuardError("Worker sources differ from the timing invocation")
+            if invocation["plan"] != json.loads(json.dumps(plan(args.device))):
+                raise GuardError("Worker plan differs from the timing invocation")
             if args._build_extension:
-                require_device()
+                require_device(args.device)
                 build_child(args._build_extension, args.output)
             else:
-                target, method, mode = args._profile_target
-                index = int(target)
+                case_index, method, mode = args._profile_target
+                index = int(case_index)
                 if method not in CUSTOM or mode not in MODES or not 0 <= index < len(SHAPES):
                     raise GuardError("Invalid profiler target")
                 if not footprint(*SHAPES[index])["exceeds_l2"]:
                     raise GuardError("Profiler target does not exceed 4 MiB L2")
-                profile_target(args.output, index, method, mode)
+                profile_target(args.output, index, method, mode, args.device)
             return 0
         if args.check_runtime:
-            torch, device = require_device()
+            torch, device = require_device(args.device)
             result = {"status": "runtime metadata checked", "device": device, "toolchain": require_toolchain(torch)}
         elif args.run:
-            receipt = run_live(args.output, args.optional_arm, args.liger_version, args.profile)
+            receipt = run_live(args.output, args.optional_arm, args.liger_version, args.profile, args.device)
             result = {
                 "status": receipt["status"], "receipt": str(args.output / "receipt.json"),
                 "roofline": receipt["roofline"]["status"],
@@ -1167,7 +1175,7 @@ def main(argv=None):
                 "optional_arms": {arm: detail["status"] for arm, detail in receipt["arm_eligibility"].items()},
             }
         else:
-            result = plan()
+            result = plan(args.device)
         print(json.dumps(result, indent=2, allow_nan=False))
         return 0
     except GuardError as error:

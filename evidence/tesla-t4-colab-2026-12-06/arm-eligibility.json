@@ -1,0 +1,17 @@
+{
+  "torch_compile": {
+    "status": "preflight_passed",
+    "triton_version": "3.8.0",
+    "inductor_graphs": [],
+    "recompile_limit": 20,
+    "nested_cudagraphs": false,
+    "fullgraph": true,
+    "graph_evidence": "capture and arithmetic parity only; executed-kernel trace unavailable"
+  },
+  "vllm_cuda": {
+    "status": "not_requested"
+  },
+  "liger_rms": {
+    "status": "not_requested"
+  }
+}

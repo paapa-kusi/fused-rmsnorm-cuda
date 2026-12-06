@@ -39,6 +39,17 @@ class PlanTest(unittest.TestCase):
         self.assertGreater(plan["timing"]["eviction_buffer_bytes"], 4 * 2**20)
         self.assertEqual(plan["device"]["physical_peak_gb_s"], 448)
         self.assertEqual(plan["roofline"]["status"], "unmeasured")
+        self.assertEqual(plan["roofline"]["replay_mode"], {"eager": "application", "graph": "kernel"})
+
+    def test_t4_plan_preserves_matrix_and_uses_device_specific_roofline(self):
+        t4, rtx = bench.plan("t4"), bench.plan("rtx2070")
+        self.assertNotEqual(t4["protocol"], rtx["protocol"])
+        self.assertEqual(t4["matrix"], rtx["matrix"])
+        self.assertEqual(t4["device"], {
+            "name": "Tesla T4", "capability": (7, 5), "visible_devices": 1,
+            "supported_hosts": ["Linux"], "l2_bytes": 4 * 2**20,
+            "physical_peak_gb_s": 320,
+        })
 
     def test_payload_estimate_and_unique_live_bytes_are_distinct(self):
         small = bench.footprint(128, 4096)
@@ -127,6 +138,18 @@ class PlanTest(unittest.TestCase):
         )
         metrics = bench.parse_ncu(fixture, expected_targets=1)
         self.assertEqual(metrics["active_duration_ns"], 2000)
+        self.assertEqual(metrics["achieved_sm_clock_mhz_by_target"], [1250])
+
+    def test_nsight_2025_raw_page_units(self):
+        fixture = io.StringIO()
+        csv.writer(fixture).writerows([
+            ("ID", "Kernel Name", *bench.METRICS),
+            ("", "", "byte", "byte", "ns", "hz"),
+            ("0", "void <unnamed>::vector_rms<8192>(__half *, __half *, const __half *, float)", "2,000", "4,000", "3,000", "1,250,000,000"),
+        ])
+        metrics = bench.parse_ncu(fixture.getvalue(), 1, expected_kernel_names=("vector_rms<8192>",))
+        self.assertEqual(metrics["active_duration_ns"], 3000)
+        self.assertEqual(metrics["achieved_dram_gb_s"], 2)
         self.assertEqual(metrics["achieved_sm_clock_mhz_by_target"], [1250])
 
     def test_one_sample_places_reset_and_eviction_before_the_start_event(self):
