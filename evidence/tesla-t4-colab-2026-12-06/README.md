@@ -19,7 +19,7 @@ Each mode and shape has 120 rounds of one CUDA-event-timed call per arm in shuff
 
 ![Measured forward latency by shape and mode](latency.png)
 
-The default `torch.compile` arm compiled and wrote the expected residual, then failed the exact final-output rounding canary on all ten shapes. The diagnostic at 1×4096 differs on three of four distinct output values. Timing for this arm was withheld in both modes. vLLM and Liger were absent in the approved environment and unmeasured. T4 lacks native BF16. [Exclusions](parity-exclusions.jsonl) · [Readback](rounding-diagnostic.json)
+The default `torch.compile` arm compiled and failed the exact final-output rounding canary on all ten shapes. In the separate diagnostic at 1×4096, the residual was exact and three of four distinct normalized outputs differed. Timing for this arm was withheld in both modes. vLLM and Liger were absent in the approved environment and unmeasured. T4 lacks native BF16. [Exclusions](parity-exclusions.jsonl) · [Readback](rounding-diagnostic.json)
 
 ## Nsight Compute ablation
 
@@ -71,4 +71,4 @@ ncu --replay-mode application --cache-control none --clock-control none --profil
 ncu --import "./t4-run/$METHOD.ncu-rep" --csv --page raw --print-units base --print-kernel-base demangled
 ```
 
-The CSVs preserve all timing rows and counter values. The public JSON and text exports redact GPU UUIDs. The original JSONL, logs and binary Nsight reports were retained privately. The SHA-256 of the original forward timing JSONL is `e8c57c3567d716c23b8845ce51246e617d82e8890ad2d2a7d092775ac895ad32`.
+The recorded secondary notebook cell used the runner and extension sources in `/content` and read the primary build in `/content/rmsnorm-t4-result`. The CSVs preserve all timing rows and counter values. The public JSON and text exports redact GPU UUIDs. The original JSONL, logs and binary Nsight reports were retained privately. The SHA-256 of the original forward timing JSONL is `e8c57c3567d716c23b8845ce51246e617d82e8890ad2d2a7d092775ac895ad32`.

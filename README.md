@@ -11,7 +11,7 @@ A CUDA case study of fused residual add and RMSNorm, with matched PyTorch timing
 
 ## Why study fusion?
 
-Fusing the residual addition and normalization can save a launch and intermediate traffic while still producing both outputs. The archived experiments compare custom split and fused kernels with matched inputs under eager launches and CUDA Graph replay.
+Transformer inference repeats residual addition and normalization across layers and tokens. Fusing them can remove a launch and cut memory traffic while preserving both outputs. Measuring the operator and a decoder layer shows how much of that gain carries into inference work.
 
 ## Features
 
