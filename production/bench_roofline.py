@@ -1,6 +1,7 @@
 """Plan or run the local RTX 2070 FP16 RMSNorm comparison and optional Nsight Compute pass."""
 
 import argparse
+import builtins
 import csv
 import ctypes
 import datetime
@@ -617,7 +618,7 @@ def optional_backend_error(error, mode):
     for item, children in error_chain(error):
         cls = type(item)
         if children and (
-            sys.version_info >= (3, 11) and isinstance(item, BaseExceptionGroup)
+            isinstance(item, getattr(builtins, "BaseExceptionGroup", ()))
             or cls.__module__ == "torch._dynamo.exc" and cls.__name__ in ("BackendCompilerFailed", "Unsupported")
             or cls.__module__.startswith("triton.") and cls.__name__ in ("CompilationError", "PTXASError", "OutOfResources")
         ):

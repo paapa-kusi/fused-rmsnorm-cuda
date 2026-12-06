@@ -1,3 +1,4 @@
+import builtins
 from contextlib import contextmanager
 import csv
 import io
@@ -208,7 +209,7 @@ class PlanTest(unittest.TestCase):
             RuntimeError(primary + footer + "\nadditional backend failure"),
         ]
         if sys.version_info >= (3, 11):
-            failures.append(ExceptionGroup("capture", [known, RuntimeError("unknown device failure")]))
+            failures.append(builtins.ExceptionGroup("capture", [known, RuntimeError("unknown device failure")]))
         for error in [known, *failures]:
             with self.subTest(error=str(error)):
                 torch, state = self.timing_fixture()
@@ -466,8 +467,8 @@ class PlanTest(unittest.TestCase):
     @unittest.skipUnless(sys.version_info >= (3, 11), "exception groups require Python 3.11")
     def test_nested_exception_group_blocks_compiler_exclusion(self):
         wrapper = type("BackendCompilerFailed", (RuntimeError,), {"__module__": "torch._dynamo.exc"})("backend")
-        child = ExceptionGroup("device work", [RuntimeError("CUDA error: invalid argument")])
-        wrapper.__cause__ = ExceptionGroup("compile work", [ImportError("optional backend missing"), child])
+        child = builtins.ExceptionGroup("device work", [RuntimeError("CUDA error: invalid argument")])
+        wrapper.__cause__ = builtins.ExceptionGroup("compile work", [ImportError("optional backend missing"), child])
         self.assertFalse(bench.optional_backend_error(wrapper, "eager"))
 
     def test_backend_requires_an_identified_optional_failure(self):
@@ -498,8 +499,8 @@ class PlanTest(unittest.TestCase):
             "unclassified problem from a future backend",
         ):
             wrapper = compiler_error("backend")
-            wrapper.__cause__ = ExceptionGroup("compiler", [
-                ExceptionGroup("execution", [RuntimeError(diagnostic)]), ImportError("optional backend missing"),
+            wrapper.__cause__ = builtins.ExceptionGroup("compiler", [
+                builtins.ExceptionGroup("execution", [RuntimeError(diagnostic)]), ImportError("optional backend missing"),
             ])
             for mode in ("eager", "graph"):
                 with self.subTest(diagnostic=diagnostic, mode=mode):
