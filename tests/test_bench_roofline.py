@@ -40,6 +40,16 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(plan["device"]["physical_peak_gb_s"], 448)
         self.assertEqual(plan["roofline"]["status"], "unmeasured")
 
+    def test_t4_plan_preserves_matrix_and_uses_device_specific_roofline(self):
+        t4, rtx = bench.plan("t4"), bench.plan("rtx2070")
+        self.assertNotEqual(t4["protocol"], rtx["protocol"])
+        self.assertEqual(t4["matrix"], rtx["matrix"])
+        self.assertEqual(t4["device"], {
+            "name": "Tesla T4", "capability": (7, 5), "visible_devices": 1,
+            "supported_hosts": ["Linux"], "l2_bytes": 4 * 2**20,
+            "physical_peak_gb_s": 320,
+        })
+
     def test_payload_estimate_and_unique_live_bytes_are_distinct(self):
         small = bench.footprint(128, 4096)
         self.assertEqual(small["live_tensor_bytes"], 4 * 128 * 4096 + 2 * 4096)
