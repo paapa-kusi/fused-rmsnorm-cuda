@@ -48,7 +48,7 @@ jobs:
         run: |
           c++ -std=c++17 -Wall -Wextra -Werror tests/cpu_smoke.cpp -o build/cpu-smoke
           build/cpu-smoke
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: cpu-coverage-${{ matrix.python }}
           path: build/coverage.xml
@@ -110,7 +110,7 @@ jobs:
           mkdir "$reference"
           git archive "$(cat .github/ci/visual-reference.txt)" showcase | tar -x -C "$reference"
           node .github/ci/check-showcase.mjs "$reference" build/visual
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ failure() }}
         with:
           name: showcase-visual-diffs
