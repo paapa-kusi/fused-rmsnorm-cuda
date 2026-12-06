@@ -1,6 +1,6 @@
 # Fused residual add + RMSNorm in CUDA
 
-A reproducible CUDA study of when fusing residual add and RMSNorm helps on an RTX 2070, including a shape where the result reverses under CUDA Graph replay.
+A CUDA case study of fused residual add and RMSNorm, with matched PyTorch timings and Nsight Compute bandwidth measurements on an NVIDIA T4.
 
 [![Project checks](https://github.com/paapa-kusi/fused-rmsnorm-cuda/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/paapa-kusi/fused-rmsnorm-cuda/actions/workflows/ci.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -42,6 +42,21 @@ rows,width,path,samples,median_us_per_call,estimated_logical_bytes_per_call
 
 Open the [simulation](showcase/index.html), [archived measurements](showcase/measured.html), or [fusion crossover](showcase/fusion-crossover.html) directly from disk with their adjacent assets. The published exhibit is served separately through [GitHub Pages](https://paapa-kusi.github.io/fused-rmsnorm-cuda/).
 
+## Tesla T4 results
+
+At FP16 **4096×8192**, the packed kernel reached **269.0 GB/s (84.1% of nominal peak)** in a separate eager Nsight Compute capture. Original fused reached 240.3 GB/s (75.1%). The packed kernel moved 27.1% fewer measured DRAM bytes.
+
+| FP16 shape | Mode | PyTorch p50 / p95 (µs) | Packed p50 / p95 (µs) | Paired PyTorch / packed |
+| --- | --- | ---: | ---: | ---: |
+| 1×4096 | Eager | 81.184 / 112.352 | 20.320 / 32.736 | 4.061× |
+| 1×4096 | Graph | 29.504 / 40.736 | 17.632 / 26.400 | 1.665× |
+| 4096×8192 | Eager | 2,226.176 / 2,246.720 | 1,175.616 / 1,187.872 | 1.894× |
+| 4096×8192 | Graph | 2,216.448 / 2,228.608 | 1,169.408 / 1,181.600 | 1.896× |
+
+Each row uses 120 paired rounds from one T4 timing process. PyTorch runs the eager add, RMSNorm and output-copy API, either directly or through graph replay. The default `torch.compile` arm failed the FP16 rounding canary and was excluded. vLLM, Liger and native BF16 are unmeasured.
+
+[Full matrix, ablation and reproduction](evidence/tesla-t4-colab-2026-12-06/README.md) · [Raw CUDA events](evidence/tesla-t4-colab-2026-12-06/timings.csv) · [Nsight exports](evidence/tesla-t4-colab-2026-12-06/ncu/)
+
 ## Archived measurements
 
 These CUDA event results came from one Windows RTX 2070 used as a display GPU. Each range spans three captures.
@@ -74,11 +89,11 @@ The [CI guide](.github/ci/README.md) lists development checks and dependencies. 
 
 ## Limitations
 
-Candidate forward ablations, same-device framework comparisons, p99, measured DRAM bandwidth, CUDA backward performance, and model throughput remain unmeasured.
+The T4 measurements cover one GPU session and one independent timing process. DRAM counters cover one eager shape per ablation arm. FP32 backward was slower than PyTorch, and the synthetic single-layer FP16 decode experiment gained 1.3% by median paired latency ratio. Full-model throughput and a matched PyTorch RTX 2070 run remain unmeasured.
 
 ## Roadmap
 
-The next hardware milestone is a candidate FP16 capture with parity checks and Nsight Compute counters. Inspect the plan offline with `python3 -B production/bench_roofline.py --print-plan`, then follow the [runtime gate](HANDOFF.md#next-hardware-gate). [Candidate and optional comparison plan](docs/kernel-main-plan.md)
+The next hardware milestone is an independent repeat with clock telemetry and a matched framework baseline on the RTX 2070. Inspect the plan offline with `python3 -B production/bench_roofline.py --print-plan`, then follow the [runtime gate](HANDOFF.md#next-hardware-gate). [Candidate and optional comparison plan](docs/kernel-main-plan.md)
 
 ## License
 

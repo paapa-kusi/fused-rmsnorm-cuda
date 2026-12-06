@@ -1,0 +1,16 @@
+ptxas info    : 28 bytes gmem, 224 bytes cmem[4]
+ptxas info    : Compiling entry function '_ZN52_GLOBAL__N__a2bc9dc6_19_kernel_candidate_cu_e05c73c710vector_rmsILi8192EEEvP6__halfS2_PKS1_f' for 'sm_75'
+ptxas info    : Function properties for _ZN52_GLOBAL__N__a2bc9dc6_19_kernel_candidate_cu_e05c73c710vector_rmsILi8192EEEvP6__halfS2_PKS1_f
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 48 registers, used 1 barriers, 32 bytes smem, 380 bytes cmem[0]
+ptxas info    : Compile time = 38.430 ms
+ptxas info    : Compiling entry function '_ZN52_GLOBAL__N__a2bc9dc6_19_kernel_candidate_cu_e05c73c710vector_rmsILi4096EEEvP6__halfS2_PKS1_f' for 'sm_75'
+ptxas info    : Function properties for _ZN52_GLOBAL__N__a2bc9dc6_19_kernel_candidate_cu_e05c73c710vector_rmsILi4096EEEvP6__halfS2_PKS1_f
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 35 registers, used 1 barriers, 32 bytes smem, 380 bytes cmem[0]
+ptxas info    : Compile time = 22.134 ms
+ptxas info    : Compiling entry function '_ZN52_GLOBAL__N__a2bc9dc6_19_kernel_candidate_cu_e05c73c711shuffle_rmsEP6__halfS1_PKS0_if' for 'sm_75'
+ptxas info    : Function properties for _ZN52_GLOBAL__N__a2bc9dc6_19_kernel_candidate_cu_e05c73c711shuffle_rmsEP6__halfS1_PKS0_if
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 28 registers, used 1 barriers, 32 bytes smem, 384 bytes cmem[0]
+ptxas info    : Compile time = 33.254 ms
