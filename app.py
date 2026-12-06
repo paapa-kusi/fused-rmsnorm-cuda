@@ -57,8 +57,7 @@ def read_samples(stream):
     for record in reader:
         if len(record) != len(HEADER):
             raise ValueError(f"CSV line {reader.line_num}: expected six fields")
-        key = expected.pop(tuple(record[:-1]), None)
-        if key is None:
+        if (key := expected.pop(tuple(record[:-1]), None)) is None:
             raise ValueError(f"CSV line {reader.line_num}: unexpected or duplicate sample key")
         if not LATENCY.fullmatch(record[-1]):
             raise ValueError(f"CSV line {reader.line_num}: invalid latency")
@@ -66,10 +65,10 @@ def read_samples(stream):
         if not 0 < latency <= MAX_US_PER_CALL:
             raise ValueError(f"CSV line {reader.line_num}: latency outside CUDA batch time range")
         rows, width, repeat, _, path = key
-        samples.setdefault((rows, width, path), []).append((repeat, latency))
+        samples.setdefault((rows, width, path), [0.0] * ROUNDS)[repeat] = latency
     if expected:
         raise ValueError(f"incomplete timing CSV: missing {len(expected)} samples")
-    return {key: [latency for _, latency in sorted(pairs)] for key, pairs in samples.items()}
+    return samples
 
 
 def read_metadata(stream):
