@@ -39,6 +39,7 @@ class PlanTest(unittest.TestCase):
         self.assertGreater(plan["timing"]["eviction_buffer_bytes"], 4 * 2**20)
         self.assertEqual(plan["device"]["physical_peak_gb_s"], 448)
         self.assertEqual(plan["roofline"]["status"], "unmeasured")
+        self.assertEqual(plan["roofline"]["replay_mode"], {"eager": "application", "graph": "kernel"})
 
     def test_t4_plan_preserves_matrix_and_uses_device_specific_roofline(self):
         t4, rtx = bench.plan("t4"), bench.plan("rtx2070")

@@ -36,6 +36,7 @@ EPSILON, ATOL, RTOL = 1e-5, 0.002, 0.001
 SEED, ROUNDS, WARMUPS, RESOLUTION_US = 207575, 120, 12, 0.5
 SHAPES = tuple((r, w) for r in (1, 16, 128, 1024, 4096) for w in (4096, 8192))
 MODES = ("eager", "graph")
+PROFILER_REPLAY = {"eager": "application", "graph": "kernel"}
 CUSTOM = ("custom_split", "custom_fused", "candidate_shuffle", "candidate_vector")
 OPTIONAL = ("torch_compile", "vllm_cuda", "liger_rms")
 BASELINES = (*CUSTOM, "torch_native")
@@ -143,7 +144,7 @@ def plan(target="rtx2070"):
             "eligible": "Custom-arm cases with live x + residual + weight footprint greater than the 4 MiB L2.",
             "throughput_basis": "Measured DRAM read and write bytes divided by summed active profiled GPU duration.",
             "metrics": METRICS,
-            "replay_mode": "application", "cache_control": "none", "clock_control": "none",
+            "replay_mode": PROFILER_REPLAY.copy(), "cache_control": "none", "clock_control": "none",
             "graph_profiling": "retain graph-level reports with counter results N/A until kernel membership is verified",
             "unresolved": "Missing profiler, permission, metrics or target evidence leaves roofline N/A.",
             "source": "https://docs.nvidia.com/nsight-compute/ProfilingGuide/",
@@ -1009,10 +1010,8 @@ def run_profiles(output, target="rtx2070"):
     except GuardError as error:
         return {"status": "unavailable", "reason": str(error)}
     config = ["--cache-control", "none", "--clock-control", "none", "--profile-from-start", "off"]
-    replay_options = {
-        "eager": ["--replay-mode", "application"],
-        "graph": ["--replay-mode", "kernel", "--graph-profiling", "graph"],
-    }
+    replay_options = {mode: ["--replay-mode", replay] for mode, replay in PROFILER_REPLAY.items()}
+    replay_options["graph"].extend(["--graph-profiling", "graph"])
     for mode in MODES:
         for index, (rows, width) in enumerate(SHAPES):
             working_set = footprint(rows, width)
