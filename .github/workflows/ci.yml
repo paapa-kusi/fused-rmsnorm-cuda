@@ -2,6 +2,7 @@ name: Project checks
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_call:
 
@@ -102,8 +103,10 @@ jobs:
         run: |
           npm ci --prefix .github/ci --ignore-scripts --no-audit --no-fund
           .github/ci/node_modules/.bin/playwright install --with-deps chromium
-      - name: Check interaction in the deterministic DOM fixture
-        run: node tests/showcase_interaction.cjs
+      - name: Test screenshot retry and showcase interaction
+        run: |
+          node --test .github/ci/screenshot.test.mjs
+          node tests/showcase_interaction.cjs
       - name: Compare the showcase with its audited Git revision in Chromium
         run: |
           reference="$RUNNER_TEMP/rmsnorm-visual-reference"
