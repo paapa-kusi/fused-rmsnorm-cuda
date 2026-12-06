@@ -198,155 +198,154 @@ def canary_expected(*, round_residual=True, round_normalized=False):
     return residual, [fp16(value * w) for value, w in zip(normalized, weight)]
 
 
+_NCU_RMS_PARAMS = ("__half *", "__half *", "const __half *", "int", "float")
+_NCU_PARAMS = {"add_residual": ("const __half *", "__half *", "int"), "shuffle_rms": _NCU_RMS_PARAMS}
+_NCU_LONG = {"ID", "Metric Name", "Metric Unit", "Metric Value"}
+_NCU_WIDE = {"ID", *METRICS}
+_NCU_BYTES = {"byte": 1, "Kbyte": 1e3, "Mbyte": 1e6, "Gbyte": 1e9}
+_NCU_UNITS = {
+    METRICS[0]: _NCU_BYTES, METRICS[1]: _NCU_BYTES,
+    METRICS[2]: {"nsecond": 1, "usecond": 1e3, "msecond": 1e6, "second": 1e9},
+    METRICS[3]: {"cycle/second": 1e-6, "Kcycle/second": 1e-3, "Mcycle/second": 1,
+                 "Gcycle/second": 1e3, "cycle/nsecond": 1e3, "cycle/usecond": 1},
+}
+
+
 def ncu_kernel_identity(name):
-    """Normalize known Nsight demangled forms without accepting arbitrary qualifiers or prefixes."""
+    """Normalize only known FP16 signatures and specializations."""
     match = re.fullmatch(
         r"(?:void\s+)?(?:(?:<unnamed>|\(anonymous namespace\))::)?"
-        r"(add_residual|rms|shuffle_rms|vector_rms)(?:\s*<\s*([^<>]+?)\s*>)?\s*\(([^()\r\n]*)\)",
-        name.strip(),
-    )
+        r"(?:(add_residual|shuffle_rms)|rms\s*<\s*(?:\(bool\)\s*)?(true|false|1|0)\s*>|"
+        r"vector_rms\s*<\s*(?:\(int\)\s*)?(4096|8192)\s*>)\s*\(([^()\r\n]*)\)", name.strip())
     if not match:
         return None
-    kernel, template, arguments = match.groups()
-    params = tuple(" ".join(argument.replace("*", " * ").split()) for argument in arguments.split(","))
-    params = tuple("const __half *" if param == "__half const *" else param for param in params)
-    expected = {
-        "add_residual": ("const __half *", "__half *", "int"),
-        "rms": ("__half *", "__half *", "const __half *", "int", "float"),
-        "shuffle_rms": ("__half *", "__half *", "const __half *", "int", "float"),
-        "vector_rms": ("__half *", "__half *", "const __half *", "float"),
-    }
-    if params != expected[kernel]:
-        return None
-    if kernel in ("add_residual", "shuffle_rms"):
-        return kernel if template is None else None
-    if kernel == "rms":
-        boolean = {"true": "true", "1": "true", "false": "false", "0": "false"}
-        template = re.sub(r"^\(bool\)\s*", "", template or "")
-        return f"rms<{boolean[template]}>" if template in boolean else None
-    template = re.sub(r"^\(int\)\s*", "", template or "")
-    return f"vector_rms<{template}>" if template in ("4096", "8192") else None
+    plain, flag, width, arguments = match.groups()
+    params = (" ".join(arg.replace("*", " * ").split()) for arg in arguments.split(","))
+    signature = tuple({"__half const *": "const __half *"}.get(param, param) for param in params)
+    if width:
+        return f"vector_rms<{width}>" if signature == ("__half *", "__half *", "const __half *", "float") else None
+    if flag:
+        boolean = {"0": "false", "1": "true"}.get(flag, flag)
+        return f"rms<{boolean}>" if signature == _NCU_RMS_PARAMS else None
+    return plain if signature == _NCU_PARAMS[plain] else None
 
 
-def parse_ncu(report, expected_targets, *, expected_kernel_names=()):
-    """Accept only complete named metric sets with explicit, convertible units."""
-    long_fields = {"ID", "Metric Name", "Metric Unit", "Metric Value"}
-    wide_fields = {"ID", *METRICS}
+def _ncu_header(report):
     try:
-        records = list(csv.reader(io.StringIO(report), strict=True))
+        records = iter(list(csv.reader(io.StringIO(report), strict=True)))
     except csv.Error as error:
         raise ValueError(f"Malformed Nsight Compute CSV: {error}") from error
-    start = next((i for i, row in enumerate(records) if long_fields <= set(row) or wide_fields <= set(row)), None)
-    if start is None:
+    columns = next((row for row in records if _NCU_LONG.issubset(row) or _NCU_WIDE.issubset(row)), None)
+    if columns is None:
         raise ValueError("Nsight Compute CSV has no required metric columns")
-    columns = records[start]
-    if len(set(columns)) != len(columns):
+    fields = set(columns)
+    if len(fields) != len(columns):
         raise ValueError("Nsight Compute CSV has duplicate column names")
-    wide = wide_fields <= set(columns)
-    if wide and long_fields <= set(columns):
+    wide = _NCU_WIDE <= fields
+    if wide and _NCU_LONG <= fields:
         raise ValueError("Nsight Compute CSV has an ambiguous metric schema")
+    return columns, wide, records
+
+
+def _ncu_rows(report):
+    columns, wide, records = _ncu_header(report)
     rows = []
-    for values in records[start + 1:]:
-        if not any(value.strip() for value in values) or (
-            len(values) == 1 and values[0].lstrip().startswith("==")
-        ):
+    for values in records:
+        if not any(map(str.strip, values)) or (len(values) == 1 and values[0].lstrip().startswith("==")):
             continue
         if len(values) != len(columns):
             raise ValueError("Nsight Compute CSV has a ragged record")
-        rows.append(dict(zip(columns, values, strict=True)))
-    if wide:
-        if not rows or rows[0]["ID"].strip():
-            raise ValueError("Nsight Compute raw CSV is missing its metric units row")
-        header_units = rows.pop(0)
+        rows.append(dict(zip(columns, values)))
+    if wide and (not rows or rows[0]["ID"].strip()):
+        raise ValueError("Nsight Compute raw CSV is missing its metric units row")
+    return set(columns), rows.pop(0) if wide else None, rows
+
+
+def _check_ncu_context(fields, wide, rows):
+    """Long reports join one row per metric, so all extra columns must agree for each ID."""
     if any(not row["ID"].strip() for row in rows):
         raise ValueError("Nsight Compute CSV data row has no target ID")
-    # Wide exports carry one complete measurement per row. Long exports
-    # join multiple rows, so every additional column must agree for an ID.
-    context_fields = set(columns) & {
-        "Process ID", "Process Name", "Host Name", "Context", "Context ID", "Stream", "Stream ID",
-        "Device", "Device ID",
-    }
-    identity_fields = set(columns) - long_fields
-    if wide:
-        identity_fields = context_fields | (set(columns) & {"Kernel Name", "Launch ID", "Grid Size", "Block Size"})
-    contexts = set()
-    target_identity = {}
+    context = fields & {"Process ID", "Process Name", "Host Name", "Context", "Context ID", "Stream",
+                        "Stream ID", "Device", "Device ID"}
+    wide_identity = context | (fields & {"Kernel Name", "Launch ID", "Grid Size", "Block Size"})
+    identity = wide_identity if wide else fields - _NCU_LONG
+    identities, contexts = {}, set()
     for row in rows:
         identifier = row["ID"].strip()
-        identity = {key: row[key].strip() for key in identity_fields}
-        contexts.add(tuple(row[key].strip() for key in sorted(context_fields)))
-        if not all(identity.values()) or target_identity.setdefault(identifier, identity) != identity:
+        signature = tuple(row[key].strip() for key in identity)
+        if not all(signature) or identities.setdefault(identifier, signature) != signature:
             raise ValueError(f"Incomplete or conflicting Nsight Compute target identity for {identifier}")
+        contexts.add(tuple(row[key].strip() for key in context))
     if len(contexts) > 1:
         raise ValueError("Nsight Compute targets have different execution contexts")
-    if wide:
-        rows = [
-            {"ID": item["ID"], "Kernel Name": item.get("Kernel Name"), "Metric Name": metric,
-             "Metric Unit": header_units[metric], "Metric Value": item[metric]}
-            for item in rows for metric in METRICS
-        ]
+
+
+def _ncu_value(metric, row, units):
+    unit, raw_value = (units[metric], row[metric]) if units else (row["Metric Unit"], row["Metric Value"])
+    if unit not in _NCU_UNITS[metric]:
+        raise ValueError(f"unexpected Nsight Compute unit for {metric}: {unit!r}")
+    raw_value = raw_value.strip()
+    if not re.fullmatch(r"[+]?(?:(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]*)?|\.[0-9]+)"
+                        r"(?:[eE][+-]?[0-9]+)?", raw_value):
+        raise ValueError(f"invalid Nsight Compute value for {metric}: {raw_value!r}")
+    value = float(raw_value.replace(",", ""))
+    if not math.isfinite(value):
+        raise ValueError(f"invalid Nsight Compute value for {metric}: {value}")
+    normalized = value * _NCU_UNITS[metric][unit]
+    if not math.isfinite(normalized):
+        raise ValueError(f"non-finite normalized Nsight Compute value for {metric}: {value} {unit}")
+    return normalized
+
+
+def _ncu_targets(rows, units, expected_kernel_names):
     targets, names = {}, {}
-    units = {
-        METRICS[0]: {"byte": 1, "Kbyte": 1e3, "Mbyte": 1e6, "Gbyte": 1e9},
-        METRICS[1]: {"byte": 1, "Kbyte": 1e3, "Mbyte": 1e6, "Gbyte": 1e9},
-        METRICS[2]: {"nsecond": 1, "usecond": 1e3, "msecond": 1e6, "second": 1e9},
-        METRICS[3]: {
-            "cycle/second": 1e-6, "Kcycle/second": 1e-3, "Mcycle/second": 1, "Gcycle/second": 1e3,
-            "cycle/nsecond": 1e3, "cycle/usecond": 1,
-        },
-    }
     for row in rows:
-        metric = row.get("Metric Name")
-        identifier = row["ID"].strip()
+        identifier, name = row["ID"].strip(), row.get("Kernel Name")
         measured = targets.setdefault(identifier, {})
-        name = row.get("Kernel Name")
         if name and names.setdefault(identifier, name) != name:
             raise ValueError(f"Nsight Compute target {identifier} has conflicting kernel identities")
-        if metric not in units:
-            continue
-        if not name and expected_kernel_names:
-            raise ValueError(f"Nsight Compute target {identifier} has no kernel identity")
-        if metric in measured:
-            raise ValueError(f"duplicate Nsight Compute metric {metric} for target {identifier}")
-        unit = row.get("Metric Unit")
-        if unit not in units[metric]:
-            raise ValueError(f"unexpected Nsight Compute unit for {metric}: {unit!r}")
-        raw_value = row["Metric Value"].strip()
-        if not re.fullmatch(r"[+]?(?:(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]*)?|\.[0-9]+)"
-                            r"(?:[eE][+-]?[0-9]+)?", raw_value):
-            raise ValueError(f"invalid Nsight Compute value for {metric}: {raw_value!r}")
-        value = float(raw_value.replace(",", ""))
-        if not math.isfinite(value) or value < 0:
-            raise ValueError(f"invalid Nsight Compute value for {metric}: {value}")
-        normalized = value * units[metric][unit]
-        if not math.isfinite(normalized):
-            raise ValueError(f"non-finite normalized Nsight Compute value for {metric}: {value} {unit}")
-        measured[metric] = normalized
-    if len(targets) != expected_targets:
-        raise ValueError(f"expected {expected_targets} profiled targets, got {len(targets)}")
-    if expected_kernel_names:
-        identities = [ncu_kernel_identity(name) for name in names.values()]
-        if None in identities or sorted(identities) != sorted(expected_kernel_names):
-            raise ValueError(f"Nsight Compute kernel identity mismatch: expected {expected_kernel_names}, got {names}")
-    if any(set(metrics) != set(METRICS) for metrics in targets.values()):
-        raise ValueError("required Nsight Compute counters are missing")
+        for metric in METRICS if units else (row["Metric Name"],):
+            if metric not in _NCU_UNITS:
+                continue
+            if not name and expected_kernel_names:
+                raise ValueError(f"Nsight Compute target {identifier} has no kernel identity")
+            if metric in measured:
+                raise ValueError(f"duplicate Nsight Compute metric {metric} for target {identifier}")
+            measured[metric] = _ncu_value(metric, row, units)
+    return targets, names
+
+
+def _ncu_counters(targets, names):
     dram_bytes = sum(metrics[METRICS[0]] + metrics[METRICS[1]] for metrics in targets.values())
     durations = [metrics[METRICS[2]] for metrics in targets.values()]
     duration_ns = sum(durations)
     clocks = [metrics[METRICS[3]] for metrics in targets.values()]
     if not math.isfinite(dram_bytes) or not math.isfinite(duration_ns):
         raise ValueError("non-finite Nsight Compute aggregate DRAM bytes or duration")
-    if not durations or min(durations) <= 0 or dram_bytes <= 0 or min(clocks) <= 0:
+    if min(durations, default=0) <= 0 or dram_bytes <= 0 or min(clocks) <= 0:
         raise ValueError("Nsight Compute requires positive duration, DRAM traffic and SM clock")
     throughput = dram_bytes / duration_ns
-    if not math.isfinite(throughput) or throughput <= 0:
+    if not 0 < throughput < math.inf:
         raise ValueError("Nsight Compute throughput must be positive and finite")
-    return {
-        "dram_bytes": dram_bytes, "active_duration_ns": duration_ns,
-        "achieved_dram_gb_s": throughput,
-        "achieved_sm_clock_mhz_by_target": clocks,
-        "target_metrics_csv_ids": list(targets), "target_kernel_names": names,
-    }
+    return {"dram_bytes": dram_bytes, "active_duration_ns": duration_ns, "achieved_dram_gb_s": throughput,
+            "achieved_sm_clock_mhz_by_target": clocks, "target_metrics_csv_ids": list(targets),
+            "target_kernel_names": names}
+
+
+def parse_ncu(report, expected_targets, *, expected_kernel_names=()):
+    """Accept only complete named metric sets with explicit, convertible units."""
+    fields, units, rows = _ncu_rows(report)
+    _check_ncu_context(fields, units is not None, rows)
+    targets, names = _ncu_targets(rows, units, expected_kernel_names)
+    if len(targets) != expected_targets:
+        raise ValueError(f"expected {expected_targets} profiled targets, got {len(targets)}")
+    if expected_kernel_names:
+        identities = [ncu_kernel_identity(name) for name in names.values()]
+        if None in identities or sorted(identities) != sorted(expected_kernel_names):
+            raise ValueError(f"Nsight Compute kernel identity mismatch: expected {expected_kernel_names}, got {names}")
+    if any(metrics.keys() != _NCU_UNITS.keys() for metrics in targets.values()):
+        raise ValueError("required Nsight Compute counters are missing")
+    return _ncu_counters(targets, names)
 
 
 def utc_now():
