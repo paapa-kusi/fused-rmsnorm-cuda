@@ -139,6 +139,18 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(metrics["active_duration_ns"], 2000)
         self.assertEqual(metrics["achieved_sm_clock_mhz_by_target"], [1250])
 
+    def test_nsight_2025_raw_page_units(self):
+        fixture = io.StringIO()
+        csv.writer(fixture).writerows([
+            ("ID", "Kernel Name", *bench.METRICS),
+            ("", "", "byte", "byte", "ns", "hz"),
+            ("0", "void <unnamed>::vector_rms<8192>(__half *, __half *, const __half *, float)", "2,000", "4,000", "3,000", "1,250,000,000"),
+        ])
+        metrics = bench.parse_ncu(fixture.getvalue(), 1, expected_kernel_names=("vector_rms<8192>",))
+        self.assertEqual(metrics["active_duration_ns"], 3000)
+        self.assertEqual(metrics["achieved_dram_gb_s"], 2)
+        self.assertEqual(metrics["achieved_sm_clock_mhz_by_target"], [1250])
+
     def test_one_sample_places_reset_and_eviction_before_the_start_event(self):
         calls = MagicMock()
         case = object.__new__(bench.Case)

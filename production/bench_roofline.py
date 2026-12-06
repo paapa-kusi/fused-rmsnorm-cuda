@@ -210,8 +210,8 @@ _NCU_WIDE = {"ID", *METRICS}
 _NCU_BYTES = {"byte": 1, "Kbyte": 1e3, "Mbyte": 1e6, "Gbyte": 1e9}
 _NCU_UNITS = {
     METRICS[0]: _NCU_BYTES, METRICS[1]: _NCU_BYTES,
-    METRICS[2]: {"nsecond": 1, "usecond": 1e3, "msecond": 1e6, "second": 1e9},
-    METRICS[3]: {"cycle/second": 1e-6, "Kcycle/second": 1e-3, "Mcycle/second": 1,
+    METRICS[2]: {"ns": 1, "nsecond": 1, "usecond": 1e3, "msecond": 1e6, "second": 1e9},
+    METRICS[3]: {"hz": 1e-6, "cycle/second": 1e-6, "Kcycle/second": 1e-3, "Mcycle/second": 1,
                  "Gcycle/second": 1e3, "cycle/nsecond": 1e3, "cycle/usecond": 1},
 }
 
@@ -1008,10 +1008,11 @@ def run_profiles(output, target="rtx2070"):
         _, version = command([ncu, "--version"], output=directory / "version")
     except GuardError as error:
         return {"status": "unavailable", "reason": str(error)}
-    config = [
-        "--replay-mode", "application", "--cache-control", "none", "--clock-control", "none",
-        "--graph-profiling", "graph", "--profile-from-start", "off",
-    ]
+    config = ["--cache-control", "none", "--clock-control", "none", "--profile-from-start", "off"]
+    replay_options = {
+        "eager": ["--replay-mode", "application"],
+        "graph": ["--replay-mode", "kernel", "--graph-profiling", "graph"],
+    }
     for mode in MODES:
         for index, (rows, width) in enumerate(SHAPES):
             working_set = footprint(rows, width)
@@ -1022,7 +1023,7 @@ def run_profiles(output, target="rtx2070"):
                 report = stem.with_suffix(".ncu-rep")
                 row = {"case": index, "mode": mode, "method": method, **working_set}
                 argv = [
-                    ncu, *config, "--metrics", ",".join(METRICS), "--export", stem,
+                    ncu, *config, *replay_options[mode], "--metrics", ",".join(METRICS), "--export", stem,
                     *python_child("--_profile-target", str(index), method, mode, "--output", output, "--device", target),
                 ]
                 try:
@@ -1058,12 +1059,12 @@ def run_profiles(output, target="rtx2070"):
                     append_jsonl(directory / "counters.jsonl", [row])
                     return {
                         "status": "incomplete", "reason": "Stopped profiling after the first failed target",
-                        "version": version.strip(), "options": config, "targets": profile_rows,
+                        "version": version.strip(), "options": config, "replay_options": replay_options, "targets": profile_rows,
                     }
                 profile_rows.append(row)
                 append_jsonl(directory / "counters.jsonl", [row])
     status = "partial" if any(row["status"] == "identity_unverified" for row in profile_rows) else "completed"
-    return {"status": status, "version": version.strip(), "options": config, "targets": profile_rows}
+    return {"status": status, "version": version.strip(), "options": config, "replay_options": replay_options, "targets": profile_rows}
 
 
 def run_live(output, requested, liger_version, profile, target="rtx2070"):
