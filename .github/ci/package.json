@@ -1,0 +1,10 @@
+{
+  "name": "rmsnorm-showcase-ci",
+  "private": true,
+  "dependencies": {
+    "axe-core": "4.11.1",
+    "pixelmatch": "7.1.0",
+    "playwright": "1.58.2",
+    "pngjs": "7.0.0"
+  }
+}

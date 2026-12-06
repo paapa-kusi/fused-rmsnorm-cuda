@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.venv/
+build/
+.env
+.env.*
+.DS_Store
+*.ncu-rep
+
+# Local tool and browser caches
+node_modules/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.superpowers/

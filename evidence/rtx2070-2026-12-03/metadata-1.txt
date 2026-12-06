@@ -1,0 +1,15 @@
+device=NVIDIA GeForce RTX 2070
+sm=75
+driver_api=13000
+runtime=12080
+toolkit=12.8.93
+protocol=rmsnorm-v1
+seed=2027
+epsilon=1e-5
+atol=2e-5
+rtol=2e-5
+warmup_per_path=20
+rounds=10
+calls_per_sample=100
+parity=passed
+benchmark=complete

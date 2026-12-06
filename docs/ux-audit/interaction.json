@@ -1,0 +1,108 @@
+{
+  "before": {
+    "skipOutline": "solid",
+    "skipFocus": {
+      "hash": "#main",
+      "id": ""
+    },
+    "measurementNav": true,
+    "method": true,
+    "rawTargets": [
+      {
+        "text": "Capture manifest and hashes",
+        "width": 193.03125,
+        "height": 17
+      },
+      {
+        "text": "Raw 1",
+        "width": 37.96875,
+        "height": 17
+      },
+      {
+        "text": "Raw 2",
+        "width": 39.984375,
+        "height": 17
+      },
+      {
+        "text": "Raw 3",
+        "width": 40.328125,
+        "height": 17
+      }
+    ],
+    "select": {
+      "borderColor": "rgb(82, 101, 121)",
+      "backgroundColor": "rgb(25, 38, 50)",
+      "panelColor": "rgb(16, 26, 34)"
+    },
+    "touchNav": [
+      {
+        "text": "Fusion crossover",
+        "height": 18
+      },
+      {
+        "text": "Dispatch holdout",
+        "height": 18
+      }
+    ],
+    "crossoverNav": true,
+    "tableName": null,
+    "swipeScrollLeft": 138,
+    "desktop": {
+      "height": 489.1875,
+      "lineHeight": 122.304
+    }
+  },
+  "after": {
+    "skipOutline": "solid",
+    "skipFocus": {
+      "hash": "#main",
+      "id": "main"
+    },
+    "measurementNav": true,
+    "method": true,
+    "rawTargets": [
+      {
+        "text": "Capture manifest and hashes",
+        "width": 193.03125,
+        "height": 44
+      },
+      {
+        "text": "Raw 1",
+        "width": 44,
+        "height": 44
+      },
+      {
+        "text": "Raw 2",
+        "width": 44,
+        "height": 44
+      },
+      {
+        "text": "Raw 3",
+        "width": 44,
+        "height": 44
+      }
+    ],
+    "select": {
+      "borderColor": "rgb(99, 120, 139)",
+      "backgroundColor": "rgb(25, 38, 50)",
+      "panelColor": "rgb(16, 26, 34)"
+    },
+    "touchNav": [
+      {
+        "text": "Fusion crossover",
+        "height": 44
+      },
+      {
+        "text": "Dispatch holdout",
+        "height": 44
+      }
+    ],
+    "crossoverNav": true,
+    "tableName": "1 × 4096 per-run batch distributions",
+    "swipeScrollLeft": 138,
+    "desktop": {
+      "height": 183.03125,
+      "lineHeight": 91.52
+    }
+  }
+}

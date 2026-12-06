@@ -1,0 +1,119 @@
+name: Project checks
+
+on:
+  push:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  cpu:
+    name: CPU tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.10', '3.12']
+    env:
+      RMSNORM_RUN_CUDA_TESTS: '0'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: |
+            .github/ci/requirements.txt
+            .github/ci/requirements-torch.txt
+      - name: Install CPU test tools
+        run: python -m pip install -r .github/ci/requirements.txt
+      - name: Install PyTorch CPU wheel for training tests
+        if: matrix.python == '3.12'
+        run: |
+          python -m pip install -r .github/ci/requirements-torch.txt
+          python -c 'import torch; assert torch.version.cuda is None'
+      - name: Run unit tests and report Python branch coverage
+        run: |
+          mkdir -p build
+          export COVERAGE_FILE=build/.coverage
+          python -m coverage run --branch --source=app,production,showcase,windows -m unittest discover -s tests -v
+          python -m coverage report --show-missing
+          python -m coverage xml -o build/coverage.xml
+      - name: Compile and run C++17 CPU reference smoke test
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror tests/cpu_smoke.cpp -o build/cpu-smoke
+          build/cpu-smoke
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cpu-coverage-${{ matrix.python }}
+          path: build/coverage.xml
+          if-no-files-found: error
+          retention-days: 7
+
+  evidence:
+    name: Archive evidence, generated pages and static checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      RMSNORM_RUN_CUDA_TESTS: '0'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: .github/ci/requirements.txt
+      - run: python -m pip install -r .github/ci/requirements.txt
+      - name: Check Python syntax and undefined names
+        run: python -m ruff check --target-version py310 --select E9,F63,F7,F82 app.py production showcase windows tests .github/ci
+      - name: Check formatting and types of the Pages staging code
+        run: |
+          python -m ruff format --check .github/ci
+          python -m mypy --strict .github/ci/stage_pages.py .github/ci/test_stage_pages.py
+      - name: Verify archived CUDA evidence and exact generated pages
+        run: bash .github/ci/check-evidence.sh
+      - name: Test Pages staging failure and retry
+        run: python -B -m unittest discover -s .github/ci -p 'test_stage_pages.py' -v
+      - name: Stage the Pages allowlist and verify local links
+        run: python -B .github/ci/stage_pages.py build/pages
+
+  showcase:
+    name: Showcase interaction, axe and visual regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: .github/ci/package-lock.json
+      - name: Install pinned Playwright tools
+        run: |
+          npm ci --prefix .github/ci --ignore-scripts --no-audit --no-fund
+          .github/ci/node_modules/.bin/playwright install --with-deps chromium
+      - name: Check interaction in the deterministic DOM fixture
+        run: node tests/showcase_interaction.cjs
+      - name: Compare the showcase with its audited Git revision in Chromium
+        run: |
+          reference="$RUNNER_TEMP/rmsnorm-visual-reference"
+          mkdir "$reference"
+          git archive "$(cat .github/ci/visual-reference.txt)" showcase | tar -x -C "$reference"
+          node .github/ci/check-showcase.mjs "$reference" build/visual
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() }}
+        with:
+          name: showcase-visual-diffs
+          path: build/visual
+          if-no-files-found: ignore
+          retention-days: 7

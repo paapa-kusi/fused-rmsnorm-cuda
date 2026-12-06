@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>When fusion helps | RTX 2070 replay study</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+.study { max-width: 960px; padding-bottom: 3rem; }
+.study header { padding: clamp(2.5rem, 8vw, 6rem) 0 1.5rem; }
+.study h1 { max-width: 12ch; font-size: clamp(2.8rem, 8.5vw, 6.2rem); }
+.study h2 { margin-top: 2.2rem; }
+.study figure { margin: 1.4rem 0; padding: clamp(.75rem, 3vw, 1.5rem); border: 1px solid var(--border);
+  border-radius: 16px; background: var(--surface); }
+.study figcaption, .study caption { color: var(--muted); text-align: left; margin-bottom: .65rem; }
+.study table { width: 100%; border-collapse: collapse; text-align: left; }
+.study th, .study td { border-top: 1px solid var(--border); padding: .5rem .35rem; vertical-align: middle; }
+.study td { font-family: var(--mono); }
+.study .ratio-table { table-layout: fixed; }
+.study .ratio-table th:first-child { width: 25%; }
+.study .ratio-table td b { font-size: clamp(.69rem, 1.6vw, .89rem); }
+.study .plot { height: 31px; margin: .15rem .3rem; position: relative; background: #202e3b;
+  border-radius: .35rem; }
+.study .plot::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0;
+  border-left: 1px dashed var(--muted); }
+.study .dot { position: absolute; left: var(--x); top: var(--y); margin: -3px;
+  width: 6px; height: 6px; border-radius: 100%; padding: 0; background: var(--accent); }
+.study .dot.graph { background: var(--warm); }
+.study details { margin: .65rem 0; }
+.study .table-scroll { overflow-x: auto; }
+.study .table-scroll table { min-width: 500px; font-size: .86rem; }
+.study code { display: inline; }
+.study blockquote { border-left: 3px solid var(--accent); margin-left: 0; padding-left: 1rem; }
+</style>
+<main class="shell study">
+  <header>
+    <p class="eyebrow">Kernel Lab · Windows capture · December 6, 2026</p>
+    <h1>When fusion helps</h1>
+    <p class="lede">Residual add and RMSNorm on one RTX 2070. The same custom FP32 CUDA kernels
+    change rank with launch mode and tensor shape.</p>
+  </header>
+  <p>At <strong>1 × 4096</strong>, the per-run paired speed ratios were <strong>1.889–1.943×</strong> in eager mode
+  and <strong>0.865–0.867×</strong> in CUDA Graph replay. At <strong>128 × 4096</strong>, fusion won again
+  under graph replay at <strong>1.068–1.073×</strong>. Check both modes before choosing a fused or split
+  path for a workload.</p>
+  <figure>
+    <figcaption>Median of paired split ÷ fused event times. The dashed line marks 1× on each log scale.
+    Points to its right favor fusion. Each point represents one process and each range spans three processes.</figcaption>
+    <table class="ratio-table">
+      <thead><tr><th scope="col">Rows × width</th><th scope="col">Eager</th><th scope="col">CUDA Graph</th></tr></thead>
+      <tbody><tr><th scope="row">1 × 4096</th>
+<td><div class="plot" aria-hidden="true"><i class="dot eager" style="--x:90.968%;--y:9px"></i><i class="dot eager" style="--x:89.223%;--y:16px"></i><i class="dot eager" style="--x:90.484%;--y:23px"></i></div><b>1.889–1.943×</b></td><td><div class="plot" aria-hidden="true"><i class="dot graph" style="--x:41.073%;--y:9px"></i><i class="dot graph" style="--x:41.157%;--y:16px"></i><i class="dot graph" style="--x:41.234%;--y:23px"></i></div><b>0.865–0.867×</b></td></tr>
+<tr><th scope="row">7 × 4097</th>
+<td><div class="plot" aria-hidden="true"><i class="dot eager" style="--x:89.241%;--y:9px"></i><i class="dot eager" style="--x:95.985%;--y:16px"></i><i class="dot eager" style="--x:84.578%;--y:23px"></i></div><b>1.752–2.108×</b></td><td><div class="plot" aria-hidden="true"><i class="dot graph" style="--x:41.915%;--y:9px"></i><i class="dot graph" style="--x:42.936%;--y:16px"></i><i class="dot graph" style="--x:43.153%;--y:23px"></i></div><b>0.877–0.895×</b></td></tr>
+<tr><th scope="row">16 × 4096</th>
+<td><div class="plot" aria-hidden="true"><i class="dot eager" style="--x:86.169%;--y:9px"></i><i class="dot eager" style="--x:89.653%;--y:16px"></i><i class="dot eager" style="--x:93.505%;--y:23px"></i></div><b>1.798–2.025×</b></td><td><div class="plot" aria-hidden="true"><i class="dot graph" style="--x:49.959%;--y:9px"></i><i class="dot graph" style="--x:47.946%;--y:16px"></i><i class="dot graph" style="--x:48.151%;--y:23px"></i></div><b>0.967–0.999×</b></td></tr>
+<tr><th scope="row">128 × 4096</th>
+<td><div class="plot" aria-hidden="true"><i class="dot eager" style="--x:56.216%;--y:9px"></i><i class="dot eager" style="--x:55.909%;--y:16px"></i><i class="dot eager" style="--x:57.008%;--y:23px"></i></div><b>1.101–1.120×</b></td><td><div class="plot" aria-hidden="true"><i class="dot graph" style="--x:54.066%;--y:9px"></i><i class="dot graph" style="--x:54.373%;--y:16px"></i><i class="dot graph" style="--x:54.127%;--y:23px"></i></div><b>1.068–1.073×</b></td></tr></tbody>
+    </table>
+  </figure>
+  <p class="page-nav"><a href="dispatch-holdout.html">See how the frozen selector performed on six fresh shapes</a></p>
+  <h2>Absolute times and tails</h2>
+  <p>Each seed, shape and mode has 12 alternating split-first and fused-first pairs. Each sample is
+  an 80-call batch average per path. The 288 pairs are grouped by process. Medians average the two middle
+  samples when needed. P90 and P95 use nearest rank, so P95 is the sample maximum at N = 12.</p>
+  <details><summary>1 × 4096</summary>
+<p class="scroll-hint">Swipe or use arrow keys to see all columns.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="1 × 4096 per-run batch distributions"><table>
+<caption>1 × 4096 per-run batch distributions. Times in µs/call, shown as median / p90 / p95.</caption>
+<thead><tr><th scope="col">Mode and seed</th><th scope="col">Split</th><th scope="col">Fused</th>
+<th scope="col">Paired ratio</th><th scope="col">Fused wins</th></tr></thead>
+<tbody><tr><th scope="row">Eager 2027</th>
+<td>33.37 / 36.30 / 37.95</td><td>16.94 / 20.29 / 22.68</td>
+<td>1.943×</td><td>12 / 12</td></tr><tr><th scope="row">Eager 2028</th>
+<td>22.58 / 24.69 / 24.97</td><td>12.53 / 13.44 / 16.46</td>
+<td>1.889×</td><td>12 / 12</td></tr><tr><th scope="row">Eager 2029</th>
+<td>24.81 / 33.31 / 36.77</td><td>13.09 / 17.59 / 23.04</td>
+<td>1.928×</td><td>12 / 12</td></tr><tr><th scope="row">Graph 2027</th>
+<td>8.15 / 8.39 / 8.79</td><td>9.42 / 9.61 / 9.96</td>
+<td>0.865×</td><td>0 / 12</td></tr><tr><th scope="row">Graph 2028</th>
+<td>8.22 / 8.65 / 8.88</td><td>9.44 / 9.71 / 9.88</td>
+<td>0.866×</td><td>0 / 12</td></tr><tr><th scope="row">Graph 2029</th>
+<td>5.34 / 5.68 / 5.70</td><td>6.12 / 6.35 / 6.55</td>
+<td>0.867×</td><td>0 / 12</td></tr></tbody>
+</table></div></details>
+<details><summary>7 × 4097</summary>
+<p class="scroll-hint">Swipe or use arrow keys to see all columns.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="7 × 4097 per-run batch distributions"><table>
+<caption>7 × 4097 per-run batch distributions. Times in µs/call, shown as median / p90 / p95.</caption>
+<thead><tr><th scope="col">Mode and seed</th><th scope="col">Split</th><th scope="col">Fused</th>
+<th scope="col">Paired ratio</th><th scope="col">Fused wins</th></tr></thead>
+<tbody><tr><th scope="row">Eager 2027</th>
+<td>22.25 / 24.06 / 24.57</td><td>11.82 / 12.93 / 13.40</td>
+<td>1.890×</td><td>12 / 12</td></tr><tr><th scope="row">Eager 2028</th>
+<td>23.23 / 25.61 / 26.34</td><td>11.12 / 12.54 / 12.57</td>
+<td>2.108×</td><td>12 / 12</td></tr><tr><th scope="row">Eager 2029</th>
+<td>21.63 / 22.86 / 24.13</td><td>12.75 / 14.50 / 14.71</td>
+<td>1.752×</td><td>12 / 12</td></tr><tr><th scope="row">Graph 2027</th>
+<td>8.22 / 8.30 / 8.51</td><td>9.36 / 9.54 / 9.54</td>
+<td>0.877×</td><td>0 / 12</td></tr><tr><th scope="row">Graph 2028</th>
+<td>5.91 / 6.07 / 6.12</td><td>6.55 / 6.84 / 6.86</td>
+<td>0.892×</td><td>0 / 12</td></tr><tr><th scope="row">Graph 2029</th>
+<td>8.76 / 9.24 / 9.50</td><td>9.80 / 9.83 / 9.83</td>
+<td>0.895×</td><td>0 / 12</td></tr></tbody>
+</table></div></details>
+<details><summary>16 × 4096</summary>
+<p class="scroll-hint">Swipe or use arrow keys to see all columns.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="16 × 4096 per-run batch distributions"><table>
+<caption>16 × 4096 per-run batch distributions. Times in µs/call, shown as median / p90 / p95.</caption>
+<thead><tr><th scope="col">Mode and seed</th><th scope="col">Split</th><th scope="col">Fused</th>
+<th scope="col">Paired ratio</th><th scope="col">Fused wins</th></tr></thead>
+<tbody><tr><th scope="row">Eager 2027</th>
+<td>22.15 / 29.44 / 37.00</td><td>12.51 / 16.39 / 16.59</td>
+<td>1.798×</td><td>12 / 12</td></tr><tr><th scope="row">Eager 2028</th>
+<td>29.49 / 36.09 / 42.16</td><td>16.97 / 17.69 / 17.72</td>
+<td>1.902×</td><td>12 / 12</td></tr><tr><th scope="row">Eager 2029</th>
+<td>23.53 / 26.97 / 52.25</td><td>11.45 / 12.48 / 12.48</td>
+<td>2.025×</td><td>12 / 12</td></tr><tr><th scope="row">Graph 2027</th>
+<td>9.30 / 9.75 / 9.90</td><td>9.30 / 9.45 / 9.53</td>
+<td>0.999×</td><td>6 / 12</td></tr><tr><th scope="row">Graph 2028</th>
+<td>9.04 / 9.25 / 9.52</td><td>9.43 / 9.52 / 9.56</td>
+<td>0.967×</td><td>1 / 12</td></tr><tr><th scope="row">Graph 2029</th>
+<td>9.23 / 9.63 / 9.86</td><td>9.52 / 9.67 / 9.73</td>
+<td>0.970×</td><td>2 / 12</td></tr></tbody>
+</table></div></details>
+<details><summary>128 × 4096</summary>
+<p class="scroll-hint">Swipe or use arrow keys to see all columns.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="128 × 4096 per-run batch distributions"><table>
+<caption>128 × 4096 per-run batch distributions. Times in µs/call, shown as median / p90 / p95.</caption>
+<thead><tr><th scope="col">Mode and seed</th><th scope="col">Split</th><th scope="col">Fused</th>
+<th scope="col">Paired ratio</th><th scope="col">Fused wins</th></tr></thead>
+<tbody><tr><th scope="row">Eager 2027</th>
+<td>38.53 / 39.54 / 61.98</td><td>34.91 / 35.72 / 36.79</td>
+<td>1.106×</td><td>12 / 12</td></tr><tr><th scope="row">Eager 2028</th>
+<td>38.05 / 39.46 / 39.83</td><td>34.57 / 34.99 / 35.71</td>
+<td>1.101×</td><td>12 / 12</td></tr><tr><th scope="row">Eager 2029</th>
+<td>39.39 / 40.47 / 41.62</td><td>35.28 / 35.71 / 36.63</td>
+<td>1.120×</td><td>12 / 12</td></tr><tr><th scope="row">Graph 2027</th>
+<td>35.60 / 35.71 / 36.30</td><td>33.41 / 33.65 / 33.89</td>
+<td>1.068×</td><td>12 / 12</td></tr><tr><th scope="row">Graph 2028</th>
+<td>36.05 / 36.13 / 36.25</td><td>33.60 / 33.74 / 33.81</td>
+<td>1.073×</td><td>12 / 12</td></tr><tr><th scope="row">Graph 2029</th>
+<td>36.14 / 36.29 / 36.36</td><td>33.87 / 33.98 / 34.00</td>
+<td>1.069×</td><td>12 / 12</td></tr></tbody>
+</table></div></details>
+  <h2>Measurement scope</h2>
+  <ul>
+    <li>Paapa ran the captures through Dot on Windows using an NVIDIA GeForce RTX 2070 (SM75).
+    Receipts report CUDA Driver API 13000. The supplied harness uses CUDA Driver API events and stream
+    graphs with an SM75 CUBIN compiled by the Ollama-bundled NVRTC 13.</li>
+    <li>Eager batches are fed by Python and CUDA events can include gaps between host submissions.
+    Graph batches replay a captured sequence. Both reuse the same buffers. Exact driver build,
+    WDDM scheduling state, clocks and in-run telemetry were not recorded.</li>
+    <li>Eager parity checks compared split and fused residual bytes and normalized outputs.
+    Their maximum normalized-output absolute difference was 0. The largest CPU
+    RMSNorm reference error was 8.98e-07 absolute. That reference reused the GPU residual,
+    so it does not independently validate residual addition. Graph records repeat eager parity values.</li>
+    <li>This capture compares custom FP32 kernels. PyTorch, FP16, request latency and model impact
+    were outside its scope.</li>
+  </ul>
+  <h2>Raw evidence</h2>
+  <p>The three JSONL files are copied byte-for-byte. The supplied harness identifies seed 2027 in source.
+  The launcher variants for seeds 2028 and 2029 were not supplied. The harness has a local path and
+  is retained outside this showcase. Its SHA-256 is <code>e36035cf95f2182377dcc471e60c55c8ab5177bf57e87ea848792b19edff1d7e</code>.
+  The receipts identify the compiled source by SHA-256 <code>cf1472d5f5d0a80b16fee259c2cc8fb5932ca3b087ff630d9bfccca59b1c5dc6</code>. The kernel definitions
+  come from <code>063c82c:src/rmsnorm.cu</code>.</p>
+  <ul><li><a href="../evidence/rtx2070-fp32-crossover-2026-12-06/run-2027.jsonl">Run 2027 JSONL</a> <code>dff6ec92e90e7a87f7480485529f28fcfa976aa4eb7c3d2230a5a0da0295f09c</code></li>
+<li><a href="../evidence/rtx2070-fp32-crossover-2026-12-06/run-2028.jsonl">Run 2028 JSONL</a> <code>1d16e3b28dc4beac5a37b17c71ae4214882049d4296bf5f2fa2a299eebbed14a</code></li>
+<li><a href="../evidence/rtx2070-fp32-crossover-2026-12-06/run-2029.jsonl">Run 2029 JSONL</a> <code>519580b48d681cf72072b7a461a7ee6e6c151ba3b460034fa53c6a14a760808a</code></li></ul>
+  <p>Rebuild from the checkout root with <code>python3 -B showcase/build_crossover.py</code>.
+  The builder verifies the capture fingerprints and recomputes these distributions from raw pairs.</p>
+  <details>
+    <summary>Résumé draft</summary>
+    <blockquote>Measured custom FP32 CUDA residual-add and RMSNorm on an RTX 2070 across four shapes
+    and three process runs. At 1 × 4096, fusion delivered 1.889–1.943× paired-median speedup over the split
+    path in eager launch, while split won on CUDA Graph replay.</blockquote>
+  </details>
+  <p class="page-nav"><a href="measured.html">View the earlier RTX 2070 capture</a></p>
+</main>
+</html>

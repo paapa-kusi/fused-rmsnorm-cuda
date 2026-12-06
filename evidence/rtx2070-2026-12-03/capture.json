@@ -1,0 +1,30 @@
+{
+  "observed_utc_date": "2026-12-03",
+  "gpu": "NVIDIA GeForce RTX 2070",
+  "compute_capability": "7.5",
+  "driver_version": "581.95",
+  "nvcc": "12.8.93",
+  "host": "Windows 11, MSVC 2022 x64",
+  "same_host_sequential_processes": 3,
+  "parity": "passed",
+  "source_sha256": {
+    "src/rmsnorm.cu": "916a539efab26222a6f84dc3f4bdbf07fb81d9d8448496fc9b61637ecf3b9511",
+    "src/reference.hpp": "2dc9cfd90aba7e5bd3a27e64b7fdd5ececa788a3fac8c28818340cbba96c894f"
+  },
+  "sha256": {
+    "timings-1.csv": "9a434050ea13311177f74b5d44dbaeffcd747c6ae89bb28a0b15715cb030a24e",
+    "timings-2.csv": "0bf0ac45f381903b914e8aa97e49987fb60b1e91278707335f088cce3f0e96a7",
+    "timings-3.csv": "42106cf85992386f51262d3b2789d9fed6591808da5e69e6c8141d938ac70cb6",
+    "metadata-1.txt": "a4dcfb62a135d89588f43f0e02ba367ed2c281d8105c57cb7c6e5ca9a839b1da",
+    "metadata-2.txt": "a4dcfb62a135d89588f43f0e02ba367ed2c281d8105c57cb7c6e5ca9a839b1da",
+    "metadata-3.txt": "a4dcfb62a135d89588f43f0e02ba367ed2c281d8105c57cb7c6e5ca9a839b1da",
+    "parity-stderr.txt": "bef7ae6950a3c846ccfd803654c6aba88add0f141c5631f1ff4a4b58665256db",
+    "build-run.cmd": "bef4b648c31357ed9df11302550d4297f490247f591405c4b3d44291c02cada9"
+  },
+  "limitations": [
+    "Single GPU and OS; display GPU; no clock locks or in-run telemetry.",
+    "Independent process launches on the same host, not independent machines.",
+    "CUDA-event batch timings, not per-request tail latency, PyTorch, or end-to-end inference.",
+    "No profiler hardware counters."
+  ]
+}

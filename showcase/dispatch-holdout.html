@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frozen dispatch holdout | RTX 2070 replay study</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+.holdout { max-width: 960px; padding-bottom: 3rem; }
+.holdout header { padding: clamp(2.5rem, 8vw, 6rem) 0 1.5rem; }
+.holdout h1 { max-width: 16ch; font-size: clamp(2.8rem, 8.5vw, 6.2rem); }
+.holdout h2 { margin-top: 2.25rem; }
+.holdout .table-scroll { overflow-x: auto; margin-bottom: 1.5rem; }
+.holdout .table-scroll table { min-width: 540px; }
+.holdout .outcome { padding: 1rem 1.1rem; border-left: 3px solid var(--warm);
+  background: var(--surface); }
+</style>
+<main class="shell holdout">
+  <header>
+    <p class="eyebrow">Kernel Lab · Windows RTX 2070 · FP32 CUDA</p>
+    <h1>Frozen dispatch holdout</h1>
+    <p class="lede">A rule learned from the crossover runs faced six fresh shapes. The same graph
+    choice helped at 3 × 3072 and hurt at 24 × 3072.</p>
+  </header>
+  <p class="page-nav"><a href="fusion-crossover.html">Back to the calibration results</a></p>
+  <p class="outcome"><strong>Graph gate failed.</strong> The paired selector estimate was
+  1.0539× versus always split and 1.0000× versus always fused.
+  The aggregate needed to exceed 1.02× against both. At 24 × 3072, the selected
+  split path took <strong>10.2% longer</strong> than always fused by median paired latency,
+  also failing the 3% worst-shape limit.</p>
+
+  <h2>CUDA Graph replay</h2>
+  <p>The frozen rule selects split below 32 rows and fused otherwise. At 3 × 3072,
+  its split choice was faster than fused in 33 of 36 observed batch pairs.
+  At 24 × 3072, it was faster in 0 of 36.
+  The width was 3072 in both cases. This rules out this particular row threshold as a release rule.</p>
+  <p class="scroll-hint">Swipe or use arrow keys to see all columns.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Graph table">
+<table class="capture-table"><caption>36 matched batch pairs per shape across three processes.
+Per-arm medians in µs/call. Ratios are medians of paired fixed-baseline ÷ selected times.</caption>
+<thead><tr><th scope="col">Rows × width</th><th scope="col">Selected</th><th scope="col">Split µs</th>
+<th scope="col">Fused µs</th><th scope="col">vs always split</th><th scope="col">vs always fused</th></tr></thead>
+<tbody><tr><th scope="row">3 × 3072</th><td>split</td>
+<td>7.335</td><td>7.699</td><td>1.0000×</td><td>1.0483×</td></tr><tr><th scope="row">12 × 4097</th><td>split</td>
+<td>9.012</td><td>9.815</td><td>1.0000×</td><td>1.0890×</td></tr><tr><th scope="row">24 × 3072</th><td>split</td>
+<td>8.624</td><td>7.796</td><td>1.0000×</td><td>0.9073×</td></tr><tr><th scope="row">48 × 4097</th><td>fused</td>
+<td>12.456</td><td>10.988</td><td>1.1306×</td><td>1.0000×</td></tr><tr><th scope="row">64 × 2048</th><td>fused</td>
+<td>8.907</td><td>6.615</td><td>1.3464×</td><td>1.0000×</td></tr><tr><th scope="row">96 × 3072</th><td>fused</td>
+<td>22.293</td><td>18.362</td><td>1.2150×</td><td>1.0000×</td></tr></tbody>
+</table></div>
+  <p>The aggregate is the pooled median over 216 graph batch pairs. Taking the
+  median across six shape medians instead gives 1.0653× versus always split
+  and 1.0000× versus always fused. The pairs are repeated batches from three
+  process runs, and both aggregations are descriptive.</p>
+
+  <h2>Eager launches</h2>
+  <p>The rule always selects fused in eager mode, where fusion was faster in 216 of
+  216 observed pairs. Eager outcomes are outside the graph release gate.</p>
+  <p class="scroll-hint">Swipe or use arrow keys to see all columns.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Eager table">
+<table class="capture-table"><caption>36 matched batch pairs per shape across three processes.
+Per-arm medians in µs/call. Ratios are medians of paired fixed-baseline ÷ selected times.</caption>
+<thead><tr><th scope="col">Rows × width</th><th scope="col">Selected</th><th scope="col">Split µs</th>
+<th scope="col">Fused µs</th><th scope="col">vs always split</th><th scope="col">vs always fused</th></tr></thead>
+<tbody><tr><th scope="row">3 × 3072</th><td>fused</td>
+<td>23.009</td><td>11.553</td><td>2.0344×</td><td>1.0000×</td></tr><tr><th scope="row">12 × 4097</th><td>fused</td>
+<td>22.396</td><td>13.250</td><td>1.7578×</td><td>1.0000×</td></tr><tr><th scope="row">24 × 3072</th><td>fused</td>
+<td>22.329</td><td>11.808</td><td>1.8957×</td><td>1.0000×</td></tr><tr><th scope="row">48 × 4097</th><td>fused</td>
+<td>21.861</td><td>14.405</td><td>1.5015×</td><td>1.0000×</td></tr><tr><th scope="row">64 × 2048</th><td>fused</td>
+<td>22.668</td><td>10.532</td><td>2.1661×</td><td>1.0000×</td></tr><tr><th scope="row">96 × 3072</th><td>fused</td>
+<td>28.955</td><td>19.803</td><td>1.4607×</td><td>1.0000×</td></tr></tbody>
+</table></div>
+
+  <h2>What was measured</h2>
+  <ul>
+    <li>Paapa ran the captures through Dot on Windows. All three receipts identify an RTX 2070
+    (SM75), CUDA Driver API 13000 and the same custom FP32 kernels used in the calibration.
+    This comparison includes no PyTorch, FP16 or model timing.</li>
+    <li>Each shape and mode has 12 alternating-order pairs per process, with 80 calls per arm
+    in a timed batch. The holdout adds 432 pairs to 288 calibration
+    pairs, for 720 pairs across six process runs on one GPU.
+    The two experiments are analyzed separately.</li>
+    <li>Selector performance is estimated by choosing from already paired split and fused
+    timings. The measurements do not include selector overhead. Eager events can include
+    Python submission gaps. Clock state, WDDM scheduling and in-run telemetry are absent from
+    the supplied timing receipts.</li>
+    <li>The supplied holdout harness checks residual equality across split and fused paths and
+    checks the residual against FP32-rounded host addition in eager preflight. The CPU
+    normalization reference uses that checked GPU residual. Maximum split/fused normalized
+    difference was 0; maximum absolute CPU reference difference
+    was 8.39e-07. Graph records repeat those eager parity values.</li>
+  </ul>
+
+  <h2>Frozen protocol and raw evidence</h2>
+  <ul><li><a href="../evidence/rtx2070-fp32-holdout-2026-12-06/dispatch-holdout-protocol.md">dispatch-holdout-protocol.md</a> <code>dd1a03ddbf1f000d03c2fada67615fe64dd41298a2ed5ae6a2464df608fa3890</code></li>
+<li><a href="../evidence/rtx2070-fp32-holdout-2026-12-06/holdout-2141.jsonl">holdout-2141.jsonl</a> <code>138af4a1cdbc8d5267fc8d8d378c67da74d6f3b4752a837fe17c41229291abed</code></li>
+<li><a href="../evidence/rtx2070-fp32-holdout-2026-12-06/holdout-2142.jsonl">holdout-2142.jsonl</a> <code>ced6046d57e84ac6f5308a7df373f9e8e4e37e3fa4999ceb413cbf0e1ca25261</code></li>
+<li><a href="../evidence/rtx2070-fp32-holdout-2026-12-06/holdout-2143.jsonl">holdout-2143.jsonl</a> <code>8ed38f23aac7edf1a928727f2c588ea3f03e0dc7a98f3d5579811be20c71bd33</code></li></ul>
+  <p>The supplied harness stays outside this showcase because it contains a local path.
+  Its SHA-256 is <code>f819e5d5ec470950b5682881411f169c295df154feda99868d8835392f3cbf4b</code>. The supplied harness source hardcodes seed 2027;
+  the launcher variants for seeds 2141–2143 were not supplied. Receipts report the holdout seeds.
+  Rebuild the tables from the checkout root with <code>python3 -B showcase/build_crossover.py</code>.</p>
+</main>
+</html>

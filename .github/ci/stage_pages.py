@@ -1,0 +1,99 @@
+"""Stage the static exhibit plus its explicitly allowlisted raw evidence."""
+
+import argparse
+from html.parser import HTMLParser
+from pathlib import Path, PurePosixPath
+from posixpath import normpath
+from shutil import copyfile, rmtree
+from urllib.parse import unquote, urlsplit
+
+ROOT = Path(__file__).resolve().parents[2]
+SHOWCASE_FILES = (
+    "dispatch-holdout.html",
+    "fusion-crossover.html",
+    "index.html",
+    "lab.js",
+    "measured.html",
+    "styles.css",
+    "warp-intervention.html",
+)
+EVIDENCE_FILES = {
+    "rtx2070-2026-12-03": (
+        "capture.json",
+        "timings-1.csv",
+        "timings-2.csv",
+        "timings-3.csv",
+    ),
+    "rtx2070-fp32-crossover-2026-12-06": (
+        "run-2027.jsonl",
+        "run-2028.jsonl",
+        "run-2029.jsonl",
+    ),
+    "rtx2070-fp32-holdout-2026-12-06": (
+        "dispatch-holdout-protocol.md",
+        "holdout-2141.jsonl",
+        "holdout-2142.jsonl",
+        "holdout-2143.jsonl",
+    ),
+    "rtx2070-fp32-warp-2026-12-06": (
+        "warp-variant-protocol.md",
+        "warp-2211.jsonl",
+        "warp-2212.jsonl",
+        "warp-2213.jsonl",
+    ),
+}
+
+
+class LinkCollector(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.urls: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.urls.extend(
+            value for name, value in attrs if name in {"href", "src"} and value
+        )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    destination = parser.parse_args().destination
+    files = {"index.html": ROOT / ".github/ci/pages-index.html"}
+    for name in SHOWCASE_FILES:
+        path = f"showcase/{name}"
+        files[path] = ROOT / path
+    for directory, names in EVIDENCE_FILES.items():
+        for name in names:
+            path = f"evidence/{directory}/{name}"
+            files[path] = ROOT / path
+
+    for name, source in files.items():
+        if not source.is_file() or source.resolve() != source:
+            parser.error(f"missing file or symlink in Pages allowlist: {source}")
+        if not name.endswith(".html"):
+            continue
+        links = LinkCollector()
+        links.feed(source.read_text(encoding="utf-8"))
+        for url in links.urls:
+            parsed = urlsplit(url)
+            if parsed.scheme or parsed.netloc or not parsed.path:
+                continue
+            path = normpath(str(PurePosixPath(name).parent / unquote(parsed.path)))
+            if path not in files:
+                parser.error(f"{name} links outside the Pages allowlist: {url}")
+
+    # Keep creation outside the rollback so existing destinations stay untouched.
+    destination.mkdir(parents=True)
+    try:
+        for name, source in files.items():
+            target = destination / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            copyfile(source, target)
+    except BaseException:
+        rmtree(destination)
+        raise
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,31 @@
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from windows.summarize import read_capture, summarize
+
+CAP = Path(__file__).resolve().parents[1] / "evidence/rtx2070-win-fp16-2026-12-03"
+
+
+class WindowsCapture(unittest.TestCase):
+    def test_summary_reproducible(self):
+        saved = json.loads((CAP / "summary.json").read_text())
+        self.assertEqual(summarize(CAP), saved)
+        self.assertEqual(saved["timings"], 1728)
+        self.assertLess(saved["ratios"]["graph"]["min_ratio"], 1)
+
+    def test_refuses_missing_and_nonfinite_samples(self):
+        lines = (CAP / "timings.csv").read_text().splitlines()
+        with TemporaryDirectory() as folder:
+            csv = Path(folder) / "instrument.csv"
+            for data in (lines[:-1], [*lines[:-1], lines[-1].rsplit(",", 1)[0] + ",nan"]):
+                csv.write_text("\n".join(data) + "\n")
+                with self.assertRaises(ValueError):
+                    read_capture(csv, CAP / "metadata.txt")
+
+    def test_refuses_wrong_device(self):
+        with TemporaryDirectory() as folder:
+            meta = Path(folder) / "metadata.txt"
+            meta.write_text((CAP / "metadata.txt").read_text().replace("RTX 2070", "L4"))
+            with self.assertRaises(ValueError):
+                read_capture(CAP / "timings.csv", meta)

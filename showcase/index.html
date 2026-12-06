@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="An interactive CUDA inference benchmark for fused residual addition and RMSNorm.">
+<title>Kernel Lab / Residual RMSNorm</title>
+<link rel="stylesheet" href="styles.css">
+<script src="lab.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to benchmark</a>
+<header class="top"><div class="shell mast"><a href="#main" class="mark"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 7.5 12 3l9 4.5L12 12 3 7.5Zm0 4.5 9 4.5 9-4.5m-18 4.5L12 21l9-4.5" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg> KERNEL LAB</a><span>INFERENCE SYSTEMS / 01</span></div></header>
+<main id="main" class="shell" tabindex="-1">
+<section class="hero" aria-labelledby="title">
+<div><p class="eyebrow">Operator fusion · CUDA C++</p><h1 id="title">One launch.<br><em>Same math.</em></h1>
+<p class="lede">Compare two ways to compute a residual add and RMS normalization. Track the operations that disappear with fusion, and separate predicted traffic from observed latency.</p></div>
+<div class="manifest" role="group" aria-label="Kernel launch comparison">
+ <div class="manifest-head"><span>EXECUTION GRAPH</span><span>FP32</span></div>
+ <div class="execution"><span class="tag">UNFUSED</span><div><b>01</b> Residual add <span aria-hidden="true">→</span> <b>02</b> RMSNorm</div></div>
+ <div class="execution"><span class="tag accent">FUSED</span><div><b>01</b> Residual add + RMSNorm</div></div>
+ <p>Both return the residual sum and the normalized output.</p>
+</div>
+</section>
+<nav aria-label="Benchmark evidence views" class="evidence-nav"><a href="measured.html">Explore measured RTX 2070 results</a><a href="index.html">Open simulation</a></nav>
+<section class="notice" aria-label="Evidence status"><span class="dot" aria-hidden="true"></span><div><strong id="evidence-title">Interactive snapshot unavailable</strong><p id="evidence-copy">Enable JavaScript and keep lab.js beside this page to explore the benchmark.</p></div></section>
+<section class="comparison" aria-labelledby="compare-title">
+ <div class="section-head"><div><p class="eyebrow">01 / Compare</p><h2 id="compare-title">Benchmark explorer</h2></div>
+ <div class="fields" id="explorer-fields" hidden><div id="capture-field" hidden><label for="capture">Capture</label><select id="capture"></select></div><div><label for="rows">Rows</label><select id="rows"></select></div><div><label for="width">Hidden width</label><select id="width"></select></div><div><label for="metric">Metric</label><select id="metric"><option value="logicalBytes">Logical traffic</option><option value="median">CUDA latency</option></select></div></div></div>
+ <div id="explorer-results" hidden>
+ <div class="readout">
+ <p id="chart-label" class="chart-label">Traffic per call</p>
+ <div class="bar-row"><span>Unfused</span><div class="track" aria-hidden="true"><div class="bar un" id="unfused-bar"></div></div><strong id="unfused-value">—</strong></div>
+ <div class="bar-row"><span>Fused</span><div class="track" aria-hidden="true"><div class="bar fu" id="fused-bar"></div></div><strong id="fused-value">—</strong></div>
+ <p id="summary" class="summary" aria-live="polite" aria-atomic="true"></p>
+ </div>
+ <p class="explain" id="metric-note"></p>
+ <div id="capture-detail" hidden>
+ <table class="capture-table">
+   <caption>Same-machine repeats for this shape · median µs per call</caption>
+   <thead><tr><th scope="col">Capture</th><th scope="col">Unfused</th><th scope="col">Fused</th><th scope="col">Ratio of medians</th></tr></thead>
+   <tbody id="capture-rows"></tbody>
+ </table>
+ <p class="explain">Ratio = unfused median ÷ fused median. One card and three sequential process launches, not three separate machines. This is a custom two-kernel baseline, not PyTorch or end-to-end inference.</p>
+ </div>
+ </div>
+ <noscript><p>The source benchmark command is <code>python3 app.py demo</code>.</p></noscript>
+</section>
+<section class="method" aria-labelledby="method-title">
+ <p class="eyebrow">02 / Method</p><h2 id="method-title">How to read the evidence</h2>
+ <div class="cards">
+ <article><span class="card-num">01</span><h3>Validate both paths</h3><p>Compare full residual and normalized outputs against a shared CPU reference before timing. A CPU-only check cannot validate CUDA execution.</p></article>
+ <article><span class="card-num">02</span><h3>Time paired samples</h3><p>After warmup, CUDA events time batches of 100 calls. Ten paired rounds alternate which path runs first; the chart uses median batch latency.</p></article>
+ <article><span class="card-num">03</span><h3>Count logical bytes</h3><p>The model assigns 28 bytes per element to unfused and 24 to fused. This is not observed DRAM traffic and does not predict a speedup.</p></article>
+ </div>
+ <details><summary>Reproduce this snapshot</summary><p>From the project root, run <code>python3 -B showcase/build.py</code> for the simulated report. To import an actual run, pass <code>--csv</code> and <code>--metadata</code> together using the untouched paired artifacts and keep the capture log.</p><p id="device"></p><p id="raw-evidence" class="evidence-links" hidden><a href="../evidence/rtx2070-2026-12-03/capture.json">Capture manifest and hashes</a> <a href="../evidence/rtx2070-2026-12-03/timings-1.csv">Raw 1</a> <a href="../evidence/rtx2070-2026-12-03/timings-2.csv">Raw 2</a> <a href="../evidence/rtx2070-2026-12-03/timings-3.csv">Raw 3</a></p></details>
+</section>
+</main>
+<footer class="shell foot"><span>Kernel Lab · portfolio engineering case study</span><a href="#main">Back to benchmark ↑</a></footer>
+<script id="benchmark-data" type="application/json">{"source": "simulated", "metadata": {}, "shapes": {"1x1": {"unfused": {"median": 1.45, "logicalBytes": 28, "samples": 10}, "fused": {"median": 1.45, "logicalBytes": 24, "samples": 10}}, "1x255": {"unfused": {"median": 1.45, "logicalBytes": 7140, "samples": 10}, "fused": {"median": 1.45, "logicalBytes": 6120, "samples": 10}}, "1x1024": {"unfused": {"median": 1.45, "logicalBytes": 28672, "samples": 10}, "fused": {"median": 1.45, "logicalBytes": 24576, "samples": 10}}, "1x4097": {"unfused": {"median": 1.45, "logicalBytes": 114716, "samples": 10}, "fused": {"median": 1.45, "logicalBytes": 98328, "samples": 10}}, "16x1": {"unfused": {"median": 1.45, "logicalBytes": 448, "samples": 10}, "fused": {"median": 1.45, "logicalBytes": 384, "samples": 10}}, "16x255": {"unfused": {"median": 1.45, "logicalBytes": 114240, "samples": 10}, "fused": {"median": 1.45, "logicalBytes": 97920, "samples": 10}}, "16x1024": {"unfused": {"median": 1.45, "logicalBytes": 458752, "samples": 10}, "fused": {"median": 1.45, "logicalBytes": 393216, "samples": 10}}, "16x4097": {"unfused": {"median": 1.45, "logicalBytes": 1835456, "samples": 10}, "fused": {"median": 1.45, "logicalBytes": 1573248, "samples": 10}}, "256x1": {"unfused": {"median": 1.45, "logicalBytes": 7168, "samples": 10}, "fused": {"median": 1.45, "logicalBytes": 6144, "samples": 10}}, "256x255": {"unfused": {"median": 1.45, "logicalBytes": 1827840, "samples": 10}, "fused": {"median": 1.45, "logicalBytes": 1566720, "samples": 10}}, "256x1024": {"unfused": {"median": 1.45, "logicalBytes": 7340032, "samples": 10}, "fused": {"median": 1.45, "logicalBytes": 6291456, "samples": 10}}, "256x4097": {"unfused": {"median": 1.45, "logicalBytes": 29367296, "samples": 10}, "fused": {"median": 1.45, "logicalBytes": 25171968, "samples": 10}}}}</script>
+</body>
+</html>
