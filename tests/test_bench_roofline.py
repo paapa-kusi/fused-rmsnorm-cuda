@@ -89,6 +89,27 @@ class PlanTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unit"):
             bench.parse_ncu((header + target(0)).replace('"nsecond"', '"mystery"'), 1)
 
+    def test_both_ncu_schemas_preserve_full_counter_receipt(self):
+        names = {"9": " void <unnamed>::add_residual(const __half*, __half*, int) ",
+                 "2": "rms<(bool)0>(__half*, __half*, __half const*, int, float)"}
+        units = ("Kbyte", "byte", "usecond", "Mcycle/second")
+        long_rows = [["ID", "Kernel Name", "Metric Name", "Metric Unit", "Metric Value"]]
+        wide_rows = [["ID", "Kernel Name", *bench.METRICS], ["", "", *units]]
+        for identifier, name in names.items():
+            values = (1, 500, 2, 900 + int(identifier))
+            wide_rows.append([identifier, name, *values])
+            long_rows.extend([identifier, name, metric, unit, value]
+                             for metric, unit, value in zip(bench.METRICS, units, values))
+        expected = {"dram_bytes": 3000.0, "active_duration_ns": 4000.0, "achieved_dram_gb_s": 0.75,
+                    "achieved_sm_clock_mhz_by_target": [909.0, 902.0], "target_metrics_csv_ids": ["9", "2"],
+                    "target_kernel_names": names}
+        for rows in (long_rows, wide_rows):
+            with self.subTest(header=rows[0]):
+                report = io.StringIO()
+                csv.writer(report).writerows(rows)
+                self.assertEqual(bench.parse_ncu(report.getvalue(), 2,
+                                                 expected_kernel_names=("rms<false>", "add_residual")), expected)
+
     def test_canary_detects_both_contract_violations(self):
         x, r, weight = bench.CANARY
         expected_r, expected_x = bench.canary_expected()

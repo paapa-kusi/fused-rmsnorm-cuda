@@ -6,6 +6,8 @@ import { chromium } from 'playwright';
 import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
 
+import { captureScreenshot } from './screenshot.mjs';
+
 const [, , referenceRoot, output] = process.argv;
 if (!referenceRoot || !output) {
   throw new Error('Usage: node .github/ci/check-showcase.mjs REFERENCE_ROOT DIFF_DIRECTORY');
@@ -50,7 +52,7 @@ async function capture(context, base, [name, , anchor, captureNumber], label, au
       await page.mouse.move(0, 0);
     }
     await page.evaluate(() => document.fonts.ready);
-    const screenshot = await page.screenshot({ animations: 'disabled', caret: 'hide' });
+    const screenshot = await captureScreenshot(page, `${label} (${audit ? 'current' : 'reference'})`);
     if (audit) {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       if (overflow > 1) errors.push(`${label}: ${overflow}px document overflow`);
