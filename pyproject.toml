@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools==75.8.2", "wheel==0.45.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fused-rmsnorm-cuda"
+version = "0.1.0"
+description = "Functional residual add and RMSNorm with first-order PyTorch autograd"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {file = "LICENSE"}
+dependencies = ["torch>=2.5.1,<3"]
+
+[project.urls]
+Repository = "https://github.com/paapa-kusi/fused-rmsnorm-cuda"
+
+[tool.setuptools]
+packages = ["fused_rmsnorm_cuda"]
+
+[tool.setuptools.package-data]
+fused_rmsnorm_cuda = ["kernel_training.cu"]

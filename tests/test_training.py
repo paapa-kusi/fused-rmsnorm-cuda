@@ -14,6 +14,7 @@ except ModuleNotFoundError as exc:
     torch = None
 
 if torch is not None:
+    import fused_rmsnorm_cuda as public_op
     from production import training
 
 
@@ -39,6 +40,18 @@ def reference(x, residual, weight, epsilon):
 
 @unittest.skipIf(torch is None, "PyTorch is unavailable")
 class TrainingTest(unittest.TestCase):
+    def test_public_entry_point_and_cpu_only_build_guard(self):
+        self.assertIs(public_op.forward, training.forward)
+        self.assertIs(public_op.load_cuda_training, training.load_cuda_training)
+        x, r, w = inputs()
+        y, updated = public_op.forward(x, r, w)
+        for actual, expected in zip((y, updated), reference(x, r, w, 1e-5)):
+            torch.testing.assert_close(actual, expected)
+        with (patch.object(public_op, "_cuda_training_loaded", False),
+              patch.object(torch.cuda, "is_available", return_value=False)):
+            with self.assertRaisesRegex(RuntimeError, "CUDA-enabled PyTorch"):
+                public_op.load_cuda_training()
+
     def test_gradcheck_registered_operator(self):
         self.assertTrue(torch.autograd.gradcheck(
             lambda *args: training.forward(*args, 1e-4), inputs()

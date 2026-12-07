@@ -1,6 +1,6 @@
 # Fused residual add + RMSNorm in CUDA
 
-A CUDA case study of fused residual add and RMSNorm, with matched PyTorch timings and Nsight Compute bandwidth measurements on an NVIDIA T4.
+A pip-installable PyTorch residual add and RMSNorm operator with first-order autograd and a separate CUDA performance study.
 
 [![Project checks](https://github.com/paapa-kusi/fused-rmsnorm-cuda/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/paapa-kusi/fused-rmsnorm-cuda/actions/workflows/ci.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -18,6 +18,29 @@ Transformer inference repeats residual addition and normalization across layers 
 - CPU reference and deterministic synthetic demo.
 - Interactive exhibits generated from checked-in benchmark receipts.
 - Opt-in FP16 forward variants and a functional PyTorch training path.
+
+## Install and use
+
+From a fresh clone, install into your PyTorch environment.
+
+```sh
+python -m pip install .
+```
+
+```python
+import torch
+from fused_rmsnorm_cuda import forward
+
+x = torch.randn(2, 7, requires_grad=True)
+residual = torch.randn_like(x)
+weight = torch.ones(7, requires_grad=True)
+normalized, residual_sum = forward(x, residual, weight)
+normalized.sum().backward()
+```
+
+All tensors must share a device and dtype. Pass contiguous FP32 or FP64 matrices and a matching channel vector. For CUDA, select a CUDA-enabled PyTorch build and matching nvcc first, put Ninja on PATH, and call `fused_rmsnorm_cuda.load_cuda_training()` once before moving this example to CUDA or starting graph capture. The wheel bundles CUDA source for this explicit build. The public training path supports first-order eager autograd. Mixed-precision training and compiler integration await validation.
+
+[Competitive assessment](docs/competitive.md) · [Install and gradient check](.github/ci/check-wheel.sh)
 
 ## Quickstart
 
@@ -93,7 +116,7 @@ The T4 measurements cover one GPU session and one independent timing process. DR
 
 ## Roadmap
 
-The next hardware milestone is an independent repeat with clock telemetry and a matched framework baseline on the RTX 2070. Inspect the plan offline with `python3 -B production/bench_roofline.py --print-plan`, then follow the [runtime gate](HANDOFF.md#next-hardware-gate). [Candidate and optional comparison plan](docs/kernel-main-plan.md)
+The next hardware milestone is an independent repeat with clock telemetry and a matched framework baseline on the RTX 2070. Inspect the plan offline with `python3 -B production/bench_roofline.py --print-plan`, then follow the [runtime gate](HANDOFF.md#hardware-blockers). [Candidate and optional comparison plan](docs/kernel-main-plan.md)
 
 ## License
 
