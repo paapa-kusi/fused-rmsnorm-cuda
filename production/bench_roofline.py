@@ -42,7 +42,6 @@ OPTIONAL = ("torch_compile", "vllm_cuda", "liger_rms")
 BASELINES = (*CUSTOM, "torch_native")
 BUILD_NAMES = {"kernel.cu": "rmsnorm_roofline_baseline", "kernel_candidate.cu": "rmsnorm_roofline_candidate"}
 CUDA_FLAGS = ("-O3", "-gencode=arch=compute_75,code=sm_75", "-Xptxas=-v")
-VLLM_VERSION = "0.20.1"
 METRICS = (
     "dram__bytes_read.sum",
     "dram__bytes_write.sum",
@@ -53,6 +52,12 @@ CANARY = (
     (-0.9443359375, 1.4091796875, 0.00988006591796875, -1.55859375),
     (-0.1490478515625, -1.5166015625, 0.26416015625, -0.2314453125),
     (1.787109375, 0.888671875, 1.7763671875, 0.87158203125),
+)
+
+BF16_CANARY = (
+    (1.78125, 1.1875, -0.296875, 0.71875),
+    (1.4296875, 0.53515625, -1.8984375, 0.56640625),
+    (-1.8203125, 0.4140625, -0.478515625, 1.25),
 )
 
 
@@ -86,18 +91,24 @@ def footprint(rows, width):
     }
 
 
-def plan(target="rtx2070"):
+def plan(target="rtx2070", storage="float16"):
     name, protocol, peak, hosts = DEVICES[target]
+    fp16_run = storage == "float16"
+    atol, rtol = (ATOL, RTOL) if fp16_run else (0.008, 0.005)
+    precision = "FP64" if fp16_run else "FP32"
     return {
-        "protocol": protocol,
+        "protocol": protocol if storage == "float16" else protocol.replace("fp16", "bf16-storage"),
         "status": "plan only",
         "device": {
             "name": name, "capability": CAPABILITY, "visible_devices": 1,
             "supported_hosts": list(hosts), "l2_bytes": L2_BYTES,
             "physical_peak_gb_s": peak,
         },
-        "dtype": "float16",
+        "dtype": storage,
         "native_bfloat16": {"status": "unsupported", "reason": "SM75 lacks native BF16"},
+        "arithmetic": "BF16 storage, FP32 compute, SM75 (no native BF16 ALU)" if storage == "bfloat16"
+        else "FP16 storage, FP32 compute",
+        "parity_tolerances": {"atol": atol, "rtol": rtol},
         "epsilon": EPSILON,
         "modes": MODES,
         "matrix": [
@@ -105,7 +116,9 @@ def plan(target="rtx2070"):
             for i, (r, w) in enumerate(SHAPES)
         ],
         "arms": {
-            "required_custom_controls": CUSTOM, "default": BASELINES, "optional_explicit_opt_in": OPTIONAL,
+            "required_custom_controls": CUSTOM if storage == "float16" else ("candidate_shuffle",),
+            "default": BASELINES if storage == "float16" else ("candidate_shuffle", "torch_native"),
+            "optional_explicit_opt_in": OPTIONAL,
             "framework_parity_failure": "Record the failed mode and exclude the framework from both modes for its shape.",
             "torch_native": [
                 "r.add_(x)", "x.copy_(torch.nn.functional.rms_norm(r, (x.shape[-1],), weight=w, eps=1e-5))",
@@ -114,17 +127,17 @@ def plan(target="rtx2070"):
                 "Full-graph Inductor with nested CUDA graphs disabled. Verify backend entry and both mutations. "
                 "Graph capture and parity alone do not establish the kernels executed by Inductor."
             ),
-            "vllm_cuda": f"Linux pinned vLLM {VLLM_VERSION} with a registered CUDA operator and parity gate.",
+            "vllm_cuda": "Linux vLLM with a registered CUDA operator, recorded version and parity gate.",
             "liger_rms": "Linux with an explicitly pinned installed Liger release, compatible Triton and parity gate.",
         },
         "reference": (
-            "Independent CPU FP64 oracle after exact FP16 residual rounding; exact residual, immutable weight, "
-            "finite output within 0.002 + 0.001 * abs(reference), and an exact changed-byte rounding canary."
+            f"Independent CPU {precision} oracle after exact {storage} residual rounding; exact residual, immutable weight, "
+            f"finite output within {atol} + {rtol} * abs(reference), and an exact changed-byte rounding canary."
         ),
         "inputs": (
-            "Torch CPU generator with case seed, x/r FP32 draws cast to FP16, "
-            "w = (1 + 0.15 * FP32 draw) cast to FP16, and r[0,0] = -x[0,0]. "
-            "Digest contiguous little-endian FP16 bytes and reuse immutable sources for every arm and round."
+            f"Torch CPU generator with case seed, x/r FP32 draws cast to {storage}, "
+            f"w = (1 + 0.15 * FP32 draw) cast to {storage}, and r[0,0] = -x[0,0]. "
+            f"Digest contiguous little-endian {storage} bytes and reuse immutable sources for every arm and round."
         ),
         "timing": {
             "rounds_per_mode_and_shape": ROUNDS, "warmups_per_arm_and_mode": WARMUPS,
@@ -140,7 +153,7 @@ def plan(target="rtx2070"):
             "ordering": "Seeded shuffled arm order within each paired round; eager and graph remain separate.",
         },
         "roofline": {
-            "status": "unmeasured", "opt_in": "--profile",
+            "status": "unmeasured", "opt_in": "--profile" if fp16_run else None,
             "eligible": "Custom-arm cases with live x + residual + weight footprint greater than the 4 MiB L2.",
             "throughput_basis": "Measured DRAM read and write bytes divided by summed active profiled GPU duration.",
             "metrics": METRICS,
@@ -192,16 +205,22 @@ def fp16(value):
     return struct.unpack("<e", struct.pack("<e", value))[0]
 
 
-def canary_expected(*, round_residual=True, round_normalized=False):
-    x, r, weight = CANARY
+def bf16(value):
+    bits, = struct.unpack("<I", struct.pack("<f", value))
+    rounded = (bits + 0x7fff + ((bits >> 16) & 1)) & 0xffff0000
+    return struct.unpack("<f", struct.pack("<I", rounded))[0]
+
+
+def canary_expected(*, round_residual=True, round_normalized=False, values=CANARY, quantize=fp16):
+    x, r, weight = values
     residual = [a + b for a, b in zip(x, r)]
     if round_residual:
-        residual = [fp16(value) for value in residual]
+        residual = [quantize(value) for value in residual]
     inv = 1 / math.sqrt(sum(value**2 for value in residual) / len(residual) + EPSILON)
     normalized = [value * inv for value in residual]
     if round_normalized:
-        normalized = [fp16(value) for value in normalized]
-    return residual, [fp16(value * w) for value, w in zip(normalized, weight)]
+        normalized = [quantize(value) for value in normalized]
+    return residual, [quantize(value * w) for value, w in zip(normalized, weight)]
 
 
 _NCU_RMS_PARAMS = ("__half *", "__half *", "const __half *", "int", "float")
@@ -653,7 +672,7 @@ def optional_arms(torch, native, requested, output, liger_version):
             continue
         if method in ("vllm_cuda", "liger_rms") and platform.system() == "Windows":
             reason = (
-                "Pinned vLLM CUDA distribution requires Linux; native Windows is unsupported."
+                "vLLM CUDA distribution requires Linux; native Windows is unsupported."
                 if method == "vllm_cuda" else
                 "This Liger adapter requires the stock Triton CUDA distribution, which does not support native Windows."
             )
@@ -687,13 +706,11 @@ def optional_arms(torch, native, requested, output, liger_version):
                 }
             elif method == "vllm_cuda":
                 version = importlib.metadata.version("vllm")
-                if version != VLLM_VERSION:
-                    raise GuardError(f"Expected installed vLLM {VLLM_VERSION}; found {version}")
                 from vllm import _custom_ops
 
                 if not torch._C._dispatch_has_kernel_for_dispatch_key("_C::fused_add_rms_norm", "CUDA"):
                     raise GuardError("vLLM _C::fused_add_rms_norm has no registered CUDA kernel")
-                vllm_op = torch.ops._C.fused_add_rms_norm.default
+                vllm_op = _custom_ops.fused_add_rms_norm
                 arms[method] = lambda x, r, w: vllm_op(x, r, w, EPSILON)
                 statuses[method] = {
                     "status": "preflight_passed", "version": version, "registration_source": _custom_ops.__file__,
@@ -713,7 +730,7 @@ def optional_arms(torch, native, requested, output, liger_version):
 
                 def liger(x, r, w):
                     r.add_(x)
-                    y = liger_rms_norm(r, w, eps=EPSILON, offset=0.0, casting_mode="none", in_place=False)
+                    y = liger_rms_norm(r, w, eps=EPSILON, offset=0.0, casting_mode="gemma", in_place=False)
                     if y.dtype != x.dtype:
                         raise ParityError(f"Liger RMSNorm returned {y.dtype}; expected {x.dtype}")
                     x.copy_(y)
@@ -723,6 +740,7 @@ def optional_arms(torch, native, requested, output, liger_version):
                 statuses[method] = {
                     "status": "preflight_passed", "version": version, "triton_version": importlib.metadata.version("triton"),
                     "source": str(source), "source_sha256": sha256(source), "signature": str(parameters),
+                    "casting_mode": "gemma", "weight_offset": 0.0,
                 }
         except (ImportError, OSError, AttributeError, RuntimeError, ValueError) as error:
             if blocking_cuda_error(error, "preflight") or (
@@ -735,11 +753,12 @@ def optional_arms(torch, native, requested, output, liger_version):
     return arms, statuses
 
 
-def seed_inputs(torch, case, rows, width):
+def seed_inputs(torch, case, rows, width, storage="float16"):
+    dtype = getattr(torch, storage)
     generator = torch.Generator(device="cpu").manual_seed(SEED + case)
-    x = torch.randn((rows, width), generator=generator, dtype=torch.float32).half()
-    r = torch.randn((rows, width), generator=generator, dtype=torch.float32).half()
-    w = (1 + 0.15 * torch.randn((width,), generator=generator, dtype=torch.float32)).half()
+    x = torch.randn((rows, width), generator=generator, dtype=torch.float32).to(dtype)
+    r = torch.randn((rows, width), generator=generator, dtype=torch.float32).to(dtype)
+    w = (1 + 0.15 * torch.randn((width,), generator=generator, dtype=torch.float32)).to(dtype)
     r[0, 0] = -x[0, 0]
     return x, r, w
 
@@ -752,10 +771,10 @@ def input_digest(tensor):
 
 
 class Case:
-    def __init__(self, torch, index, rows, width, stream, eviction):
+    def __init__(self, torch, index, rows, width, stream, eviction, storage="float16"):
         self.torch, self.index, self.shape = torch, index, (rows, width)
         self.stream, self.eviction = stream, eviction
-        self.cpu = seed_inputs(torch, index, rows, width)
+        self.cpu = seed_inputs(torch, index, rows, width, storage)
         self.seed_x, self.seed_r, self.seed_w = (tensor.to("cuda") for tensor in self.cpu)
         self.x, self.r, self.w = (tensor.clone() for tensor in (self.seed_x, self.seed_r, self.seed_w))
         self.weight_digest = input_digest(self.cpu[2])
@@ -793,17 +812,20 @@ class Case:
         torch = self.torch
         x, r, w = self.cpu
         largest = 0.0
+        half = x.dtype == torch.float16
+        reference_dtype = torch.float64 if half else torch.float32
+        atol, rtol = (ATOL, RTOL) if half else (0.008, 0.005)
         # The largest matrix can exceed one GiB of temporary host memory with a full FP64 oracle.
         for offset in range(0, self.shape[0], 128):
             span = slice(offset, offset + 128)
-            expected_r = (x[span].double() + r[span].double()).half()
-            z = expected_r.double()
-            expected_x = z * (z.square().mean(dim=1, keepdim=True) + EPSILON).rsqrt() * w.double()
+            expected_r = (x[span].to(reference_dtype) + r[span].to(reference_dtype)).to(x.dtype)
+            z = expected_r.to(reference_dtype)
+            expected_x = z * (z.square().mean(dim=1, keepdim=True) + EPSILON).rsqrt() * w.to(reference_dtype)
             actual_x = self.x[span].cpu().double()
             actual_r = self.r[span].cpu()
             if not torch.equal(actual_r, expected_r):
                 raise ParityError(f"case {self.index}: residual mismatch in rows starting at {offset}")
-            tolerance_fraction = ((actual_x - expected_x).abs() / (ATOL + RTOL * expected_x.abs())).max().item()
+            tolerance_fraction = ((actual_x - expected_x).abs() / (atol + rtol * expected_x.abs())).max().item()
             if not math.isfinite(tolerance_fraction) or tolerance_fraction > 1:
                 raise ParityError(
                     f"case {self.index}: output tolerance fraction {tolerance_fraction} in rows starting at {offset}"
@@ -816,18 +838,20 @@ class Case:
     def verify_canary(self, action):
         torch = self.torch
         width = self.shape[1]
-        r_expected, x_expected = canary_expected()
+        values, quantize = (BF16_CANARY, bf16) if self.x.dtype == torch.bfloat16 else (CANARY, fp16)
+        r_expected, x_expected = canary_expected(values=values, quantize=quantize)
 
         def repeated(values):
-            return torch.tensor(values, dtype=torch.float16, device="cuda").repeat(width // len(values))
+            return torch.tensor(values, dtype=self.x.dtype, device="cuda").repeat(width // len(values))
 
-        self.x.copy_(repeated(CANARY[0]).expand_as(self.x))
-        self.r.copy_(repeated(CANARY[1]).expand_as(self.r))
-        w_expected = repeated(CANARY[2])
+        self.x.copy_(repeated(values[0]).expand_as(self.x))
+        self.r.copy_(repeated(values[1]).expand_as(self.r))
+        w_expected = repeated(values[2])
         self.w.copy_(w_expected)
         action()
         if not torch.equal(self.x, repeated(x_expected).expand_as(self.x)):
-            raise ParityError(f"case {self.index}: changed-input canary disagrees with final FP16 rounding")
+            dtype_label = "BF16" if self.x.dtype == torch.bfloat16 else "FP16"
+            raise ParityError(f"case {self.index}: changed-input canary disagrees with final {dtype_label} rounding")
         if not torch.equal(self.r, repeated(r_expected).expand_as(self.r)):
             raise ParityError(f"case {self.index}: changed-input canary residual differs")
         if not torch.equal(self.w, w_expected):
@@ -951,7 +975,7 @@ def _case_samples(case, identity, actions, stream, start, end, output, timing_lo
                 yield sample
 
 
-def run_timings(torch, output, arms, eligibility):
+def run_timings(torch, output, arms, eligibility, **case_options):
     stream = torch.cuda.Stream()
     stream.wait_stream(torch.cuda.current_stream())
     all_records, exclusions = [], []
@@ -967,7 +991,7 @@ def run_timings(torch, output, arms, eligibility):
         end.record(stream)
         stream.synchronize()
         for index, (rows, width) in enumerate(SHAPES):
-            case = Case(torch, index, rows, width, stream, eviction)
+            case = Case(torch, index, rows, width, stream, eviction, **case_options)
             identity = {"case": index, "rows": rows, "width": width}
             append_jsonl(output / "inputs.jsonl", [{**identity, "seed": SEED + index, "sha256": case.inputs()}])
             actions = _verified_actions(case, identity, arms, eligibility, output, exclusions)
@@ -1073,9 +1097,9 @@ def run_profiles(output, target="rtx2070"):
     return {"status": status, "version": version.strip(), "options": config, "replay_options": replay_options, "targets": profile_rows}
 
 
-def run_live(output, requested, liger_version, profile, target="rtx2070"):
+def run_live(output, requested, liger_version, profile, target="rtx2070", storage="float16"):
     output.mkdir()
-    frozen = plan(target)
+    frozen = plan(target, storage)
     write_json(output / "invocation.json", {
         "pid": os.getpid(), "argv": list(sys.orig_argv), "cwd": str(Path.cwd()),
         "utc": utc_now(), "plan": frozen,
@@ -1086,12 +1110,14 @@ def run_live(output, requested, liger_version, profile, target="rtx2070"):
         write_json(output / "runtime.json", {"device": device, "toolchain": toolchain})
         before = telemetry(device, output / "nvidia-smi-before")
         env = {**os.environ, "TORCH_CUDA_ARCH_LIST": "7.5"}
-        for source, name in BUILD_NAMES.items():
+        sources = BUILD_NAMES if storage == "float16" else ("kernel_candidate.cu",)
+        for source in sources:
+            name = BUILD_NAMES[source]
             command(
-                python_child("--_build-extension", source, "--output", output, "--device", target),
+                python_child("--_build-extension", source, "--output", output, "--device", target, "--storage", storage),
                 output=output / (name + "-build"), env=env, timeout=600,
             )
-        arms = custom_arms(output)
+        arms = custom_arms(output, frozen["arms"]["required_custom_controls"])
 
         def native(x, r, w):
             r.add_(x)
@@ -1104,7 +1130,7 @@ def run_live(output, requested, liger_version, profile, target="rtx2070"):
         external, eligibility = optional_arms(torch, native, requested, output, liger_version)
         arms.update(external)
         write_json(output / "arm-eligibility.json", eligibility)
-        summary, exclusions = run_timings(torch, output, arms, eligibility)
+        summary, exclusions = run_timings(torch, output, arms, eligibility, storage=storage)
         for state in eligibility.values():
             if state["status"] == "preflight_passed":
                 state["status"] = "evaluated"
@@ -1137,12 +1163,15 @@ def main(argv=None):
     mode.add_argument("--_build-extension", choices=BUILD_NAMES, help=argparse.SUPPRESS)
     mode.add_argument("--_profile-target", nargs=3, metavar=("CASE", "METHOD", "MODE"), help=argparse.SUPPRESS)
     parser.add_argument("--device", choices=DEVICES, default="rtx2070")
+    parser.add_argument("--storage", choices=("float16", "bfloat16"), default="float16")
     parser.add_argument("--output", type=Path, help="new output directory, required for --run")
     parser.add_argument("--optional-arm", action="append", choices=OPTIONAL, default=[])
     parser.add_argument("--liger-version", help="exact installed liger-kernel version for --optional-arm liger_rms")
     parser.add_argument("--profile", action="store_true", help="also collect custom-arm Nsight Compute counters")
     args = parser.parse_args(argv)
     child = args._build_extension or args._profile_target
+    if args.storage == "bfloat16" and (args.profile or args._profile_target):
+        parser.error("Nsight targets currently validate FP16 kernel signatures only")
     if (bool(args.output) != bool(args.run or child)):
         parser.error("--run requires --output and --output requires --run")
     if (args.optional_arm or args.profile or args.liger_version) and not args.run:
@@ -1156,7 +1185,7 @@ def main(argv=None):
     try:
         if child:
             invocation = json.loads((args.output / "invocation.json").read_text(encoding="utf-8"))
-            if invocation["plan"] != json.loads(json.dumps(plan(args.device))):
+            if invocation["plan"] != json.loads(json.dumps(plan(args.device, args.storage))):
                 raise GuardError("Worker plan differs from the timing invocation")
             if args._build_extension:
                 require_device(args.device)
@@ -1174,7 +1203,7 @@ def main(argv=None):
             torch, device = require_device(args.device)
             result = {"status": "runtime metadata checked", "device": device, "toolchain": require_toolchain(torch)}
         elif args.run:
-            receipt = run_live(args.output, args.optional_arm, args.liger_version, args.profile, args.device)
+            receipt = run_live(args.output, args.optional_arm, args.liger_version, args.profile, args.device, args.storage)
             result = {
                 "status": receipt["status"], "receipt": str(args.output / "receipt.json"),
                 "roofline": receipt["roofline"]["status"],
@@ -1182,7 +1211,7 @@ def main(argv=None):
                 "optional_arms": {arm: detail["status"] for arm, detail in receipt["arm_eligibility"].items()},
             }
         else:
-            result = plan(args.device)
+            result = plan(args.device, args.storage)
         print(json.dumps(result, indent=2, allow_nan=False))
         return 0
     except GuardError as error:

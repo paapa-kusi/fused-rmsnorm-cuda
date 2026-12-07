@@ -57,6 +57,13 @@ Each row uses 120 paired rounds from one T4 timing process. PyTorch runs the eag
 
 [Full matrix, ablation and reproduction](evidence/tesla-t4-colab-2026-12-06/README.md) · [Raw CUDA events](evidence/tesla-t4-colab-2026-12-06/timings.csv) · [Nsight exports](evidence/tesla-t4-colab-2026-12-06/ncu/)
 
+| Planned T4 comparison | × vs vLLM | × vs Liger | Status |
+| --- | --- | --- | --- |
+| FP16, PR #9 shape matrix | — | — | Awaiting a free T4 runtime |
+| BF16 storage, FP32 compute, SM75 (no native BF16 ALU) | — | — | CUDA build, parity and timing unmeasured |
+
+[Comparator and BF16 run commands](production/README.md#external-comparators-and-bf16-storage) · [Free runtime status](FINDINGS.md#external-comparator-and-bf16-status)
+
 ## Archived measurements
 
 These CUDA event results came from one Windows RTX 2070 used as a display GPU. Each range spans three captures.

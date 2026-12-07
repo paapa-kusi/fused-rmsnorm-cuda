@@ -2,6 +2,8 @@
 #include <c10/cuda/CUDAException.h>
 #include <c10/cuda/CUDAGuard.h>
 #include <cuda_fp16.h>
+#include <cuda_bf16.h>
+#include <type_traits>
 #include <torch/extension.h>
 
 #include <climits>
@@ -54,23 +56,45 @@ __device__ __forceinline__ float inverse_rms(float partial, int width, float eps
   return warp_totals[0];
 }
 
-__global__ void shuffle_rms(__half* x, __half* residual, const __half* weight,
+template <typename Storage>
+__device__ __forceinline__ float widen(Storage value) {
+  if constexpr (std::is_same_v<Storage, __nv_bfloat16>) return __bfloat162float(value);
+  else return __half2float(value);
+}
+
+template <typename Storage>
+__device__ __forceinline__ Storage narrow(float value) {
+  if constexpr (std::is_same_v<Storage, __nv_bfloat16>) return __float2bfloat16_rn(value);
+  else return __float2half_rn(value);
+}
+
+template <typename Storage>
+__device__ __forceinline__ void scalar_shuffle(Storage* x, Storage* residual, const Storage* weight,
                             int width, float epsilon) {
   const int row = static_cast<int>(blockIdx.x) * width;
   float partial = 0.0f;
   for (int column = threadIdx.x; column < width; column += threads) {
     const int index = row + column;
-    const __half value = rounded_add(x[index], residual[index]);
+    const auto value = narrow<Storage>(widen(x[index]) + widen(residual[index]));
     residual[index] = value;
-    const float fp = __half2float(value);
+    const float fp = widen(value);
     partial += fp * fp;
   }
 
   const float inv = inverse_rms(partial, width, epsilon);
   for (int column = threadIdx.x; column < width; column += threads) {
     const int index = row + column;
-    x[index] = normalized(residual[index], inv, weight[column]);
+    x[index] = narrow<Storage>(widen(residual[index]) * inv * widen(weight[column]));
   }
+}
+
+__global__ void shuffle_rms(__half* x, __half* residual, const __half* weight, int width, float epsilon) {
+  scalar_shuffle(x, residual, weight, width, epsilon);
+}
+
+__global__ void shuffle_bf16(__nv_bfloat16* x, __nv_bfloat16* residual, const __nv_bfloat16* weight,
+                            int width, float epsilon) {
+  scalar_shuffle(x, residual, weight, width, epsilon);
 }
 
 struct Pack {
@@ -164,8 +188,10 @@ const char* residual_rms_candidate(torch::Tensor x, torch::Tensor residual, torc
   TORCH_CHECK(variant == "shuffle" || variant == "vector", "expected variant 'shuffle' or 'vector'");
   TORCH_CHECK(x.is_cuda() && residual.device() == x.device() && weight.device() == x.device(),
               "expected one common CUDA device");
-  TORCH_CHECK(x.scalar_type() == at::kHalf && residual.scalar_type() == at::kHalf &&
-                  weight.scalar_type() == at::kHalf, "expected FP16");
+  const auto dtype = x.scalar_type();
+  TORCH_CHECK((dtype == at::kHalf || dtype == at::kBFloat16) &&
+                  residual.scalar_type() == dtype && weight.scalar_type() == dtype, "expected matching FP16 or BF16");
+  TORCH_CHECK(dtype != at::kBFloat16 || variant == "shuffle", "BF16 requires the scalar shuffle variant");
   TORCH_CHECK(x.is_contiguous() && residual.is_contiguous() && weight.is_contiguous(),
               "expected contiguous tensors");
   // Leave room for the last scalar loop increment as well as the largest element index.
@@ -179,9 +205,9 @@ const char* residual_rms_candidate(torch::Tensor x, torch::Tensor residual, torc
   TORCH_CHECK(eps > 0, "invalid epsilon");
 
   const c10::cuda::CUDAGuard guard(x.device());
-  auto* xp = reinterpret_cast<__half*>(x.data_ptr<at::Half>());
-  auto* rp = reinterpret_cast<__half*>(residual.data_ptr<at::Half>());
-  const auto* wp = reinterpret_cast<const __half*>(weight.data_ptr<at::Half>());
+  auto* xp = x.data_ptr();
+  auto* rp = residual.data_ptr();
+  const auto* wp = weight.data_ptr();
   const auto x_address = reinterpret_cast<std::uintptr_t>(xp);
   const auto r_address = reinterpret_cast<std::uintptr_t>(rp);
   const auto weight_address = reinterpret_cast<std::uintptr_t>(wp);
@@ -198,12 +224,18 @@ const char* residual_rms_candidate(torch::Tensor x, torch::Tensor residual, torc
   const bool use_vector = variant == "vector" && (width == 4096 || width == 8192) &&
                           pack_aligned(x_address) && pack_aligned(r_address) && pack_aligned(weight_address);
   cudaStream_t stream = at::cuda::getCurrentCUDAStream(x.get_device()).stream();
-  if (!use_vector) {
-    shuffle_rms<<<rows, threads, 0, stream>>>(xp, rp, wp, width, eps);
+  if (dtype == at::kBFloat16) {
+    shuffle_bf16<<<rows, threads, 0, stream>>>(static_cast<__nv_bfloat16*>(xp),
+        static_cast<__nv_bfloat16*>(rp), static_cast<const __nv_bfloat16*>(wp), width, eps);
+  } else if (!use_vector) {
+    shuffle_rms<<<rows, threads, 0, stream>>>(static_cast<__half*>(xp),
+        static_cast<__half*>(rp), static_cast<const __half*>(wp), width, eps);
   } else if (width == 4096) {
-    vector_rms<4096><<<rows, threads, 0, stream>>>(xp, rp, wp, eps);
+    vector_rms<4096><<<rows, threads, 0, stream>>>(static_cast<__half*>(xp),
+        static_cast<__half*>(rp), static_cast<const __half*>(wp), eps);
   } else {
-    vector_rms<8192><<<rows, threads, 0, stream>>>(xp, rp, wp, eps);
+    vector_rms<8192><<<rows, threads, 0, stream>>>(static_cast<__half*>(xp),
+        static_cast<__half*>(rp), static_cast<const __half*>(wp), eps);
   }
   C10_CUDA_KERNEL_LAUNCH_CHECK();
   return use_vector ? "vector" : "shuffle";
@@ -212,5 +244,5 @@ const char* residual_rms_candidate(torch::Tensor x, torch::Tensor residual, torc
 PYBIND11_MODULE(TORCH_EXTENSION_NAME, module) {
   module.def("run", &residual_rms_candidate, pybind11::arg("x"), pybind11::arg("r"),
              pybind11::arg("weight"), pybind11::arg("eps"), pybind11::arg("variant"),
-             "Update FP16 x and residual in-place and return the selected CUDA implementation.");
+             "Update FP16 or BF16 x and residual in-place and return the selected CUDA implementation.");
 }

@@ -51,6 +51,22 @@ class PlanTest(unittest.TestCase):
             "physical_peak_gb_s": 320,
         })
 
+    def test_bf16_plan_and_canary(self):
+        bf16 = bench.plan("t4", "bfloat16")
+        fp16 = bench.plan("t4")
+        self.assertEqual(bf16["matrix"], fp16["matrix"])
+        self.assertNotEqual(bf16["protocol"], fp16["protocol"])
+        self.assertIn("FP32 oracle", bf16["reference"])
+        self.assertIn("little-endian bfloat16", bf16["inputs"])
+        self.assertIsNone(bf16["roofline"]["opt_in"])
+        self.assertEqual(bf16["arms"]["default"], ("candidate_shuffle", "torch_native"))
+        options = {"values": bench.BF16_CANARY, "quantize": bench.bf16}
+        residual, output = bench.canary_expected(**options)
+        self.assertEqual(residual, [3.21875, 1.71875, -2.1875, 1.28125])
+        self.assertEqual(output, [-2.640625, 0.3203125, 0.470703125, 0.72265625])
+        self.assertNotEqual(output, bench.canary_expected(round_residual=False, **options)[1])
+        self.assertNotEqual(output, bench.canary_expected(round_normalized=True, **options)[1])
+
     def test_payload_estimate_and_unique_live_bytes_are_distinct(self):
         small = bench.footprint(128, 4096)
         self.assertEqual(small["live_tensor_bytes"], 4 * 128 * 4096 + 2 * 4096)

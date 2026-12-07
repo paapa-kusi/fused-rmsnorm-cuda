@@ -131,6 +131,23 @@ class CandidateCudaTest(unittest.TestCase):
                             self.assertTrue(all(torch.equal(a, b) for a, b in zip(bits, first_result)))
                     self.assertTrue(torch.equal(weight.cpu().view(torch.int16), cpu_weight.view(torch.int16)))
 
+    def test_bf16_storage_fp32_math_handles_odd_tails(self):
+        torch = self.torch
+        generator = torch.Generator().manual_seed(753)
+        for width in (1, 31, 257, 4097):
+            with self.subTest(width=width):
+                x, r = (torch.randn((7, width), generator=generator).bfloat16() for _ in range(2))
+                w = torch.randn(width, generator=generator).bfloat16()
+                x[0].fill_(1 + 2**-7)
+                r[0].fill_(2**-8)
+                expected_r = (x.float() + r.float()).bfloat16()
+                z = expected_r.float()
+                expected_x = z * (z.square().mean(-1, keepdim=True) + 1e-5).rsqrt() * w.float()
+                actual_x, actual_r = x.cuda(), r.cuda()
+                self.assertEqual(self.extension.run(actual_x, actual_r, w.cuda(), 1e-5, "shuffle"), "shuffle")
+                self.assertTrue(torch.equal(actual_r.cpu(), expected_r))
+                torch.testing.assert_close(actual_x.cpu().float(), expected_x, atol=.008, rtol=.005)
+
     def test_vector_falls_back_for_each_independently_misaligned_buffer(self):
         torch = self.torch
         width, epsilon = 4096, 1e-5
