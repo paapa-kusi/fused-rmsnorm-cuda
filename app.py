@@ -134,6 +134,35 @@ def distribution(values):
     }
 
 
+def _paired_capture(samples, rows, width):
+    unfused = samples[rows, width, "unfused"]
+    fused = samples[rows, width, "fused"]
+    ratios = [u / f for u, f in zip(unfused, fused)]
+    if not all(math.isfinite(ratio) for ratio in ratios):
+        raise ValueError("paired latency ratio out of range")
+    deltas = [u - f for u, f in zip(unfused, fused)]
+    return {
+        "paired_batches": len(deltas),
+        "unfused_us_per_call": distribution(unfused),
+        "fused_us_per_call": distribution(fused),
+        "paired_delta_us_unfused_minus_fused": distribution(deltas),
+        "paired_ratio_unfused_over_fused": distribution(ratios),
+        "fused_faster_batches": sum(delta > 0 for delta in deltas),
+        "paired_ties": sum(delta == 0 for delta in deltas),
+    }
+
+
+def _compare_shape(first, second, rows, width):
+    per_run = [_paired_capture(run[0], rows, width) for run in (first, second)]
+    sign1, sign2 = (r["paired_delta_us_unfused_minus_fused"]["median"] for r in per_run)
+    return {
+        "rows": rows,
+        "width": width,
+        "same_direction_in_both_captures": (sign1 > 0 and sign2 > 0) or (sign1 < 0 and sign2 < 0),
+        "captures": per_run,
+    }
+
+
 def compare_runs(first, second):
     """Report same-device effects, retaining both capture results rather than pooling."""
     if first[1] != second[1]:
@@ -143,32 +172,7 @@ def compare_runs(first, second):
     # Reject the same timing values even if a duplicate file was reordered or re-encoded.
     if first[0] == second[0]:
         raise ValueError("captures contain identical timings; provide two independent captures")
-    rows_out = []
-    for rows, width in SHAPES:
-        per_run = []
-        for samples, _, _, _ in (first, second):
-            unfused = samples[rows, width, "unfused"]
-            fused = samples[rows, width, "fused"]
-            ratios = [u / f for u, f in zip(unfused, fused)]
-            if not all(math.isfinite(ratio) for ratio in ratios):
-                raise ValueError("paired latency ratio out of range")
-            deltas = [u - f for u, f in zip(unfused, fused)]
-            per_run.append({
-                "paired_batches": len(deltas),
-                "unfused_us_per_call": distribution(unfused),
-                "fused_us_per_call": distribution(fused),
-                "paired_delta_us_unfused_minus_fused": distribution(deltas),
-                "paired_ratio_unfused_over_fused": distribution(ratios),
-                "fused_faster_batches": sum(delta > 0 for delta in deltas),
-                "paired_ties": sum(delta == 0 for delta in deltas),
-            })
-        sign1, sign2 = (r["paired_delta_us_unfused_minus_fused"]["median"] for r in per_run)
-        rows_out.append({
-            "rows": rows,
-            "width": width,
-            "same_direction_in_both_captures": (sign1 > 0 and sign2 > 0) or (sign1 < 0 and sign2 < 0),
-            "captures": per_run,
-        })
+    rows_out = [_compare_shape(first, second, rows, width) for rows, width in SHAPES]
     return {
         "source": "supplied_cuda_event_csv",
         "provenance": "Validated file format and reported metadata; hashes identify inputs, not device authenticity or capture independence.",

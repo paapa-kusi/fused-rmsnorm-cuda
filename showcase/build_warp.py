@@ -1,5 +1,7 @@
 """Recompute the supplied RTX 2070 warp-shuffle experiment without running CUDA."""
+from collections import defaultdict
 from hashlib import sha256
+from itertools import product
 from pathlib import Path
 from statistics import median
 
@@ -23,33 +25,41 @@ ADOPTION_THRESHOLD = 1.05
 REGRESSION_FLOOR = 0.97
 
 
-def results(directory):
-    if sha256((directory / PROTOCOL).read_bytes()).hexdigest() != PROTOCOL_SHA:
-        raise ValueError("Warp protocol fingerprint mismatch")
-    # Shared parser validates the exact bytes, hardware, shape matrix and arm order.
-    cells = distributions(directory, FINGERPRINTS, WARP_SHAPES, "warp",
-                          arms=("original", "warp"), kernel_sha=KERNEL_SHA)
-    rows = []
-    for shape in WARP_SHAPES:
-        for mode in MODES:
-            group = [cell for cell in cells if (cell["shape"], cell["mode"]) == (shape, mode)]
-            pairs = [pair for cell in group for pair in cell["pairs"]]
-            ratios = [pair["original"] / pair["warp"] for pair in pairs]
-            rows.append({
-                "shape": shape, "mode": mode, "n": len(pairs), "ratio": median(ratios),
-                "original": median(pair["original"] for pair in pairs),
-                "warp": median(pair["warp"] for pair in pairs),
-                "process_ratios": [cell["ratio"] for cell in group],
-                "wins": sum(ratio > 1 for ratio in ratios),
-            })
+def _warp_row(shape, mode, group):
+    pairs = [pair for cell in group for pair in cell["pairs"]]
+    ratios = [pair["original"] / pair["warp"] for pair in pairs]
+    return {
+        "shape": shape, "mode": mode, "n": len(pairs), "ratio": median(ratios),
+        "original": median(pair["original"] for pair in pairs),
+        "warp": median(pair["warp"] for pair in pairs),
+        "process_ratios": [cell["ratio"] for cell in group],
+        "wins": sum(ratio > 1 for ratio in ratios),
+    }
+
+
+def _warp_gate(rows):
     graph_targets = {row["shape"]: row["ratio"] for row in rows
                      if row["mode"] == "graph" and row["shape"] in TARGETS}
     passes_floor = all(row["ratio"] >= REGRESSION_FLOOR for row in rows)
     return {
-        "rows": rows, "processes": len(FINGERPRINTS), "pairs": sum(cell["n"] for cell in cells),
         "graph_targets": graph_targets, "passes_floor": passes_floor,
         "passes": passes_floor and all(ratio >= ADOPTION_THRESHOLD for ratio in graph_targets.values()),
         "worst_eager": min(row["ratio"] for row in rows if row["mode"] == "eager"),
+    }
+
+
+def results(directory):
+    if sha256((directory / PROTOCOL).read_bytes()).hexdigest() != PROTOCOL_SHA:
+        raise ValueError("Warp protocol fingerprint mismatch")
+    cells = distributions(directory, FINGERPRINTS, WARP_SHAPES, "warp",
+                          arms=("original", "warp"), kernel_sha=KERNEL_SHA)
+    groups = defaultdict(list)
+    for cell in cells:
+        groups[cell["shape"], cell["mode"]].append(cell)
+    rows = [_warp_row(shape, mode, groups[shape, mode]) for shape, mode in product(WARP_SHAPES, MODES)]
+    return {
+        "rows": rows, "processes": len(FINGERPRINTS), "pairs": sum(cell["n"] for cell in cells),
+        **_warp_gate(rows),
         "max_pair_difference": max(cell["gpu_difference"] for cell in cells),
         "max_cpu_difference": max(cell["reference_difference"] for cell in cells),
     }

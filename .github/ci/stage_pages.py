@@ -55,10 +55,7 @@ class LinkCollector(HTMLParser):
         )
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("destination", type=Path)
-    destination = parser.parse_args().destination
+def _collect_files() -> dict[str, Path]:
     files = {"index.html": ROOT / ".github/ci/pages-index.html"}
     for name in SHOWCASE_FILES:
         path = f"showcase/{name}"
@@ -67,7 +64,10 @@ def main() -> None:
         for name in names:
             path = f"evidence/{directory}/{name}"
             files[path] = ROOT / path
+    return files
 
+
+def _validate_files(files: dict[str, Path], parser: argparse.ArgumentParser) -> None:
     for name, source in files.items():
         if not source.is_file() or source.resolve() != source:
             parser.error(f"missing file or symlink in Pages allowlist: {source}")
@@ -83,6 +83,8 @@ def main() -> None:
             if path not in files:
                 parser.error(f"{name} links outside the Pages allowlist: {url}")
 
+
+def _copy_files(destination: Path, files: dict[str, Path]) -> None:
     # Keep creation outside the rollback so existing destinations stay untouched.
     destination.mkdir(parents=True)
     try:
@@ -93,6 +95,15 @@ def main() -> None:
     except BaseException:
         rmtree(destination)
         raise
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    destination = parser.parse_args().destination
+    files = _collect_files()
+    _validate_files(files, parser)
+    _copy_files(destination, files)
 
 
 if __name__ == "__main__":

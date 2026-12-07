@@ -77,6 +77,13 @@ jobs:
       - run: python -m pip install -r .github/ci/requirements.txt
       - name: Check Python syntax and undefined names
         run: python -m ruff check --target-version py310 --select E9,F63,F7,F82 app.py fused_rmsnorm_cuda production showcase windows tests .github/ci
+      - name: Require Radon CC at most 10 in active Python source
+        run: |
+          report="$(radon cc -n C -s app.py fused_rmsnorm_cuda production windows showcase .github/ci)"
+          if [[ -n "$report" ]]; then
+            printf '%s\n' "$report"
+            exit 1
+          fi
       - name: Check formatting and types of the Pages staging code
         run: |
           python -m ruff format --check .github/ci
