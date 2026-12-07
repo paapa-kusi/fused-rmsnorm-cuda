@@ -1,6 +1,6 @@
 # RMSNorm engineering upgrade brief
 
-The next result to earn is a same-device FP16 comparison on the RTX 2070 with both outputs verified, event latency for eager and CUDA Graph replay, and a DRAM counter for a large custom-kernel case. The archived measurements establish that graph replay can reverse the measured split/fused ordering. The current checkout already has 128-bit FP16 loads and stores with register-held residual packs, a shuffle-only control, a scalar fallback, and a CUDA training implementation. All of these candidate paths still need physical validation. [Candidate source](../../production/kernel_candidate.cu) · [Training source](../../production/kernel_training.cu) · [Findings](../../FINDINGS.md)
+The next result to earn is a same-device FP16 comparison on the RTX 2070 with both outputs verified, event latency for eager and CUDA Graph replay, and a DRAM counter for a large custom-kernel case. The archived measurements establish that graph replay can reverse the measured split/fused ordering. The current checkout already has 128-bit FP16 loads and stores with register-held residual packs, a shuffle-only control, a scalar fallback, and a CUDA training implementation. All of these candidate paths still need physical validation. [Candidate source](../../production/kernel_candidate.cu) · [Training source](../../fused_rmsnorm_cuda/kernel_training.cu) · [Findings](../../FINDINGS.md)
 
 ## Archived latency
 

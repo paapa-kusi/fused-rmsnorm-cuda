@@ -13,3 +13,7 @@ node_modules/
 .mypy_cache/
 .ruff_cache/
 .superpowers/
+
+# Local Python build metadata
+*.egg-info/
+dist/
