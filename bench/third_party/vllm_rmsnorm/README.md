@@ -44,15 +44,15 @@ disabled half operators and conversions as upstream vLLM CMake does for CUDA
 Run from the checkout using the benchmark's Python:
 
 ```sh
-python3 -B bench/third_party/vllm_rmsnorm/check.py source
-python3 -B bench/third_party/vllm_rmsnorm/check.py fixture
-python3 -B bench/third_party/vllm_rmsnorm/check.py smoke --output /tmp/rmsnorm-vllm-sm75-smoke > /tmp/rmsnorm-vllm-sm75-smoke.log 2>&1
+python3 -B -m bench.third_party.vllm_rmsnorm.check source
+python3 -B -m bench.third_party.vllm_rmsnorm.check fixture
+python3 -B -m bench.third_party.vllm_rmsnorm.check smoke --output /tmp/rmsnorm-vllm-sm75-smoke > /tmp/rmsnorm-vllm-sm75-smoke.log 2>&1
 ```
 
 Use a fresh output path. Smoke builds the extension and records the compiler,
 Torch, binary and source identity in `module.json`. It records seeded and
 changed-input eager and graph parity at 1×4096 and 256×8192 in `parity.json`.
-Use `build` in place of `smoke` for a build-only preflight. The smoke has no
+Use `build` in place of `smoke` for a build-only preflight on a host with CUDA-enabled Torch and the matching compiler. Both commands use the benchmark toolchain gate. Smoke also requires the T4. The smoke has no
 timing path.
 
 ## Ten-shape FP16 run

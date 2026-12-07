@@ -728,12 +728,12 @@ def _vllm_arm(torch):
     }
 
 
-def _vendored_vllm_arm(torch, output):
+def _vendored_vllm_arm(torch, output, toolchain):
     spec = importlib.util.spec_from_file_location("vllm_rmsnorm_check", VLLM_VENDOR / "check.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    op, identity = module.build(torch, output / "vllm-vendored-build")
-    report = module.smoke(torch, op)
+    op, identity = module.build(torch, output / "vllm-vendored-build", toolchain)
+    report = module.smoke(torch, op, Case)
     write_json(output / "vllm-vendored-parity.json", report)
     if not report or not all(row["rounded_gate"] for row in report):
         raise GuardError("Vendored vLLM failed rounded eager or graph parity; see vllm-vendored-parity.json")
@@ -776,10 +776,10 @@ def _check_optional_failure(error):
         raise error
 
 
-def optional_arms(torch, native, requested, output, liger_version):
+def optional_arms(torch, native, requested, output, liger_version, toolchain=None):
     arms, statuses = {}, {}
     if VLLM_VENDOR_ARM in requested:
-        arms[VLLM_VENDOR_ARM], statuses[VLLM_VENDOR_ARM] = _vendored_vllm_arm(torch, output)
+        arms[VLLM_VENDOR_ARM], statuses[VLLM_VENDOR_ARM] = _vendored_vllm_arm(torch, output, toolchain)
     loaders = {
         "torch_compile": functools.partial(_torch_compile_arm, torch, native, output),
         "vllm_cuda": functools.partial(_vllm_arm, torch),
@@ -1172,7 +1172,7 @@ def run_live(output, requested, liger_version, profile, target="rtx2070"):
             x.copy_(y)
 
         arms["torch_native"] = native
-        external, eligibility = optional_arms(torch, native, requested, output, liger_version)
+        external, eligibility = optional_arms(torch, native, requested, output, liger_version, toolchain)
         arms.update(external)
         write_json(output / "arm-eligibility.json", eligibility)
         summary, exclusions = run_timings(torch, output, arms, eligibility)

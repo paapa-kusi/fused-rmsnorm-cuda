@@ -6,7 +6,6 @@ import json
 import math
 import os
 from pathlib import Path
-import subprocess
 
 ROOT = Path(__file__).resolve().parent
 UPSTREAM = ROOT / "upstream"
@@ -44,34 +43,21 @@ def verify_sources():
     return hashes
 
 
-def _require_compiler(torch, cuda_home, headers, ninja_available):
-    if not torch.version.cuda:
-        raise RuntimeError("Current Torch has no CUDA build (torch.version.cuda is unset)")
-    if os.getenv("PYTORCH_NVCC"):
-        raise RuntimeError("Unset PYTORCH_NVCC to use the verified CUDA_HOME compiler")
-    if not cuda_home or not (Path(cuda_home) / "bin/nvcc").is_file():
-        raise RuntimeError("CUDA toolkit nvcc is missing from CUDA_HOME/bin")
-    if not ninja_available:
-        raise RuntimeError("Ninja is unavailable in this Torch environment")
+def _require_headers(include_paths):
     header = "torch/headeronly/util"
     for name in ("Float8_e4m3fn.h", "Float8_e4m3fnuz.h"):
-        if not any((Path(path) / header / name).is_file() for path in headers):
+        if not any((Path(path) / header / name).is_file() for path in include_paths):
             raise RuntimeError(f"Current Torch does not ship {header}/{name}")
-    nvcc = Path(cuda_home) / "bin/nvcc"
-    codes = subprocess.check_output([str(nvcc), "--list-gpu-code"], text=True).split()
-    if "sm_75" not in codes:
-        raise RuntimeError("nvcc does not support sm_75")
-    return nvcc
 
 
-def build(torch, directory):
+def build(torch, directory, toolchain):
     """Build against the caller's Torch in a new directory and record its identity."""
-    from torch.utils.cpp_extension import CUDA_HOME, include_paths, is_ninja_available, load
+    from torch.utils.cpp_extension import include_paths, load
 
     hashes = verify_sources()
     binding = ROOT / "binding.cpp"
     binding_hash = sha256(binding)
-    nvcc = _require_compiler(torch, CUDA_HOME, include_paths(), is_ninja_available())
+    _require_headers(include_paths())
     directory.mkdir()
     binary_path = load(
         name=NAME, sources=[str(binding), str(UPSTREAM / "csrc/layernorm_kernels.cu")],
@@ -86,7 +72,7 @@ def build(torch, directory):
         "binding_sha256": binding_hash, "validation_sha256": sha256(ROOT / "check.py"),
         "torch": torch.__version__, "torch_cuda": torch.version.cuda,
         "torch_git_version": torch.version.git_version,
-        "nvcc": str(nvcc), "nvcc_version": subprocess.check_output([str(nvcc), "--version"], text=True),
+        "nvcc": toolchain["nvcc"], "nvcc_version": toolchain["nvcc_version"],
         "cuda_flags": CUDA_FLAGS, "batch_invariant_env": os.getenv("VLLM_BATCH_INVARIANT"),
         "binary": str(binary), "binary_sha256": sha256(binary),
     }
@@ -143,38 +129,30 @@ def fixture(torch, rows, width):
     return x.expand(rows, width), r.expand(rows, width), w
 
 
-def smoke(torch, op):
-    generator = torch.Generator().manual_seed(207575)
+def smoke(torch, op, case_type):
     report = []
     with torch.inference_mode():
         stream = torch.cuda.Stream()
         with torch.cuda.stream(stream):
-            for rows, width in ((1, 4096), (256, 8192)):
-                seed = tuple(
-                    torch.randn(shape, generator=generator).half()
-                    for shape in ((rows, width), (rows, width), (width,))
-                )
-                changed = fixture(torch, rows, width)
-                buffers = tuple(tensor.to("cuda") for tensor in seed)
-
-                def eager():
-                    op(*buffers, EPSILON)
-
-                eager()
-                for tensor, original in zip(buffers, seed):
-                    tensor.copy_(original)
-                stream.synchronize()
-                graph = torch.cuda.CUDAGraph()
-                with torch.cuda.graph(graph, stream=stream):
-                    eager()
-                for mode, action in (("eager", eager), ("graph", graph.replay)):
-                    for is_canary, inputs in ((False, seed), (True, changed)):
-                        for tensor, original in zip(buffers, inputs):
-                            tensor.copy_(original)
-                        action()
-                        checks = check_outputs(torch, inputs, tuple(t.cpu() for t in buffers), canary=is_canary)
-                        report.append({"shape": [rows, width], "mode": mode, "changed_input": is_canary, **checks})
+            for index, (rows, width) in enumerate(((1, 4096), (256, 8192))):
+                case = case_type(torch, index, rows, width, stream, None)
+                report.extend(_check_case(torch, op, case))
     return report
+
+
+def _check_case(torch, op, case):
+    def arm(x, r, w):
+        op(x, r, w, EPSILON)
+
+    graph = case.capture(NAME, arm)
+    buffers = (case.x, case.r, case.w)
+    for mode, action in (("eager", lambda: case.eager(arm)), ("graph", graph)):
+        for changed, inputs in ((False, case.cpu), (True, fixture(torch, *case.shape))):
+            for tensor, original in zip(buffers, inputs, strict=True):
+                tensor.copy_(original)
+            action()
+            checks = check_outputs(torch, inputs, tuple(t.cpu() for t in buffers), canary=changed)
+            yield {"shape": list(case.shape), "mode": mode, "changed_input": changed, **checks}
 
 
 def check_fixture(torch):
@@ -198,19 +176,21 @@ def check_fixture(torch):
         raise SystemExit("Changed-input fixture no longer distinguishes the two contracts")
 
 
-def run_cuda_check(torch, check, output):
-    if check == "smoke" and (
-        not torch.cuda.is_available() or torch.cuda.get_device_capability() != (7, 5)
-        or torch.cuda.get_device_name() != "Tesla T4"
-    ):
-        raise SystemExit("Smoke requires a Tesla T4 (SM75)")
-    op, _ = build(torch, output.resolve())
+def run_cuda_check(check, output):
+    from production import bench_roofline as bench
+
+    import torch
+
     if check == "smoke":
-        report = smoke(torch, op)
-        (output / "parity.json").write_text(json.dumps(report, indent=2) + "\n")
+        bench.require_device("t4")
+    if not torch.version.cuda:
+        raise bench.GuardError("Torch has no CUDA build (torch.version.cuda is unset)")
+    op, _ = build(torch, output.resolve(), bench.require_toolchain(torch))
+    if check == "smoke":
+        report = smoke(torch, op, bench.Case)
+        bench.write_json(output / "parity.json", report)
         if not all(row["rounded_gate"] for row in report):
             raise SystemExit("Rounded contract failed; see parity.json")
-
 
 
 def main():
@@ -221,14 +201,14 @@ def main():
     if args.check == "source":
         print(json.dumps(verify_sources(), indent=2))
         return
-    import torch
-
     if args.check == "fixture":
+        import torch
+
         check_fixture(torch)
         return
     if args.output is None:
         parser.error("--output must name a fresh build directory")
-    run_cuda_check(torch, args.check, args.output)
+    run_cuda_check(args.check, args.output)
 
 
 if __name__ == "__main__":
