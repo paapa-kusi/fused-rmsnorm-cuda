@@ -160,3 +160,37 @@ Counts include comments and whitespace. The role assignment is fixed for before/
 | **Total** | **123** | **55,372** |
 
 The 5,479 product lines include 770 physical lines across five CUDA translation units, including host bindings and native benchmark drivers. The other 4,709 are application, benchmark and showcase support and other non-CUDA source. Within that subtotal, `production/bench_roofline.py` and `production/compare_sm75.py` contribute 2,224 physical lines. Use this source split for net reductions and report CUDA separately from the benchmark/tooling portion. An exact device-function-only count requires a separate, fixed definition.
+
+## Consolidation measurement
+
+This follow-up compares the T4 benchmark release before runner consolidation,
+`a7bd2f8`, with the two-device results at `787d756`. The standalone vLLM
+candidate `b184d0e` has a separate column because it still needs CUDA
+compilation and physical T4 validation.
+
+| Tracked scope | Before consolidation | Two-device release | Standalone vLLM candidate |
+| --- | ---: | ---: | ---: |
+| Kernel and C++ reference physical LOC | 792 | 792 | 792 |
+| Project-owned harness physical LOC | 3,439 | 1,869 | 2,185 |
+| Vendored upstream vLLM code LOC | 0 | 0 | 891 |
+| Maximum Radon CC in active Python source | 38 | 10 | 10 |
+| Radon blocks above CC 10 | 38 | 0 | 0 |
+
+The merged release has **45.65% fewer** project-owned harness lines on this
+baseline. The staged comparator adds 31 runner lines and 285 lines of Python
+validation and C++ binding code. Even with upstream files counted separately,
+that candidate has **36.46% fewer** project-owned harness lines, short of the
+40% reduction target. The 891 upstream lines are additional checkout volume.
+Prior results and archived evidence are excluded from each source count.
+
+To repeat the line counts, enumerate tracked files with
+`git ls-tree -r --name-only REV -- production bench windows src fused_rmsnorm_cuda`
+and count physical lines from `git show REV:PATH`. The kernel scope is
+`.cu` and `.hpp` across those directories, excluding vendored vLLM. The
+harness scope is Python under `production`, `windows` and `bench`, the
+vLLM C++ binding when present, and decoded notebook code cells. The package
+interface and tests have separate responsibilities. Upstream code excludes
+license and manifest text. Radon 6.0.1 used
+`radon cc -j -s app.py production windows showcase .github/ci` with
+`fused_rmsnorm_cuda` and the vLLM helper added where present. Counts include
+class blocks and their methods.
