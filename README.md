@@ -65,6 +65,22 @@ rows,width,path,samples,median_us_per_call,estimated_logical_bytes_per_call
 
 Open the [simulation](showcase/index.html), [archived measurements](showcase/measured.html), or [fusion crossover](showcase/fusion-crossover.html) directly from disk with their adjacent assets. The published exhibit is served separately through [GitHub Pages](https://paapa-kusi.github.io/fused-rmsnorm-cuda/).
 
+## Headline comparison with vLLM
+
+This separate L4 capture paired vLLM 0.20.1 with PyTorch 2.11.0+cu130. The stock L4 results below use PyTorch 2.14.1+cu130. All ten shapes passed seeded and changed-input parity in eager and CUDA Graph modes, with 120 paired rounds per cell. [Raw events and full matrix](evidence/nvidia-l4-vllm-colab-2026-12-07/README.md)
+
+| Storage at 4096×8192 | Mode | × vs vLLM fused_add_rms_norm | Custom p50 / p95 (µs) | vLLM p50 / p95 (µs) | × vs PyTorch |
+| --- | --- | ---: | ---: | ---: | ---: |
+| FP16, packed | Eager | 1.014× | 1,167.360 / 1,183.744 | 1,182.720 / 1,200.128 | 1.747× |
+| FP16, packed | Graph | 1.002× | 1,163.264 / 1,186.816 | 1,166.336 / 1,181.696 | 1.748× |
+| BF16, scalar shuffle | Eager | 0.975× | 1,208.320 / 1,220.608 | 1,178.624 / 1,190.912 | 1.684× |
+| BF16, scalar shuffle | Graph | 0.965× | 1,207.296 / 1,218.464 | 1,166.336 / 1,181.696 | 1.682× |
+
+Packed FP16 was close to vLLM at the headline shape, with a higher custom graph p95, and vLLM led in BF16 graph replay at all ten shapes. At BF16 1×8192, the custom graph path's paired ratio was 0.375×. [Same-stack L4 timings](evidence/nvidia-l4-vllm-colab-2026-12-07/summary.csv)
+
+
+The T4 vLLM timing is unavailable. The combined install failed during Numba dependency preparation, and the separate vLLM install timed out. [T4 install results](evidence/tesla-t4-colab-2026-12-07/README.md)
+
 ## Tesla T4 results
 
 At FP16 **4096×8192**, the packed kernel reached **269.0 GB/s (84.1% of nominal peak)** in a separate eager Nsight Compute capture. Original fused reached 240.3 GB/s (75.1%). The packed kernel moved 27.1% fewer measured DRAM bytes.
@@ -98,19 +114,6 @@ Each row below reports 120 paired rounds at 4096×8192. Ratios divide baseline l
 The T4 repeat measured **266.58 GB/s (83.31% of peak)** for packed FP16 at 4096×8192. Liger used separate add, RMSNorm and copy. The failed vLLM install produced no timing rows. T4 BF16 storage uses FP32 compute on SM75, which lacks native BF16 arithmetic. [Raw T4 repeat, complete matrix and ablations](evidence/tesla-t4-colab-2026-12-07/README.md)
 
 L4 native-capable BF16 reached **268.05 GB/s (89.35% of peak)** with FP32 RMS accumulation. Packed FP16 reached **269.99 GB/s (90.00%)**. Default `torch.compile` failed parity on all ten L4 shapes in each dtype. Every FP16 shape and four BF16 shapes failed the changed-input rounding canary. The other six BF16 shapes failed seeded numerical parity. None have timing rows. The installed FP32 backward kernel ran on L4 and lost to PyTorch at 128×4096. [L4 matrix, parity, counters and backward](evidence/nvidia-l4-colab-2026-12-07/README.md)
-
-### Direct vLLM comparison on L4
-
-This separate L4 capture paired vLLM 0.20.1 with PyTorch 2.11.0+cu130. The stock L4 results above use PyTorch 2.14.1+cu130. All ten shapes passed seeded and changed-input parity for each dtype and mode. [Raw events and full matrix](evidence/nvidia-l4-vllm-colab-2026-12-07/README.md)
-
-| Storage at 4096×8192 | Mode | Custom p50 / p95 (µs) | vLLM p50 / p95 (µs) | × vs PyTorch | × vs vLLM |
-| --- | --- | ---: | ---: | ---: | ---: |
-| FP16, packed | Eager | 1,167.360 / 1,183.744 | 1,182.720 / 1,200.128 | 1.747× | 1.014× |
-| FP16, packed | Graph | 1,163.264 / 1,186.816 | 1,166.336 / 1,181.696 | 1.748× | 1.002× |
-| BF16, scalar shuffle | Eager | 1,208.320 / 1,220.608 | 1,178.624 / 1,190.912 | 1.684× | 0.975× |
-| BF16, scalar shuffle | Graph | 1,207.296 / 1,218.464 | 1,166.336 / 1,181.696 | 1.682× | 0.965× |
-
-Packed FP16 was close to vLLM at the headline shape, and vLLM led in BF16 graph replay at all ten shapes. At BF16 1×8192, the custom graph path's paired ratio was 0.375×. [Same-stack L4 timings](evidence/nvidia-l4-vllm-colab-2026-12-07/summary.csv)
 
 ![Measured T4 and L4 DRAM bandwidth for the separate eager 4096×8192 profiler captures](evidence/colab-t4-l4-2026-12-07-dram.png)
 
