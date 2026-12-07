@@ -5,6 +5,7 @@ The installable operator exposes functional residual add plus RMSNorm through `f
 ## What works
 
 - Build and install the Python wheel from a fresh checkout with `python -m pip install .`. The [wheel smoke](.github/ci/check-wheel.sh) installs the artifact outside the checkout and exercises CPU forward, odd-width FP64 gradcheck and the unavailable-CUDA diagnostic.
+- The functional training operator now supplies metadata for PyTorch fake-tensor dispatch. CPU FP64 forward and both-output gradients match eager execution when traced through AOTAutograd. CUDA compiler integration and Inductor performance remain open. [Training checks](tests/test_training.py)
 - Reproduce the README numbers and check immutable receipts with `bash .github/ci/check-evidence.sh`. The [T4 capture](evidence/tesla-t4-colab-2026-12-06/README.md) includes a matched FP16 inference win, a slower FP32 training backward, and a smaller result for a synthetic decoder layer. The packed inference result is outside the training wheel's claims.
 
 ## Open work
