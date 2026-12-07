@@ -1,0 +1,24 @@
+{
+  "torch_compile": {
+    "status": "preflight_passed",
+    "triton_version": "3.8.0",
+    "inductor_graphs": [],
+    "recompile_limit": 20,
+    "nested_cudagraphs": false,
+    "fullgraph": true,
+    "graph_evidence": "capture and arithmetic parity only; executed-kernel trace unavailable"
+  },
+  "vllm_cuda": {
+    "status": "not_requested"
+  },
+  "liger_rms": {
+    "status": "preflight_passed",
+    "version": "0.8.6",
+    "triton_version": "3.8.0",
+    "source": "/usr/local/lib/python3.13/dist-packages/liger_kernel/transformers/functional.py",
+    "source_sha256": "ce3ce89d7b6f05693a664a57f934fe9b360ba109414ea3c76a1c69197b49fe94",
+    "signature": "OrderedDict({'X': <Parameter \"X\">, 'W': <Parameter \"W\">, 'eps': <Parameter \"eps\">, 'offset': <Parameter \"offset: float = 0.0\">, 'casting_mode': <Parameter \"casting_mode: str = 'llama'\">, 'in_place': <Parameter \"in_place: bool = True\">})",
+    "casting_mode": "gemma",
+    "weight_offset": 0.0
+  }
+}

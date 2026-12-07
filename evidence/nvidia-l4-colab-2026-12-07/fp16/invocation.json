@@ -1,0 +1,220 @@
+{
+  "pid": 1253,
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    "/content/rmsnorm-l4-af_1v7qe/runner/production/bench_roofline.py",
+    "--device",
+    "l4",
+    "--storage",
+    "float16",
+    "--run",
+    "--output",
+    "/content/rmsnorm-l4-af_1v7qe/evidence/fp16",
+    "--optional-arm",
+    "torch_compile",
+    "--optional-arm",
+    "liger_rms",
+    "--liger-version",
+    "0.8.6"
+  ],
+  "cwd": "/content",
+  "utc": "2026-12-07T20:47:01.989058+00:00",
+  "plan": {
+    "protocol": "nvidia-l4-fp16-rmsnorm-roofline-v1",
+    "status": "plan only",
+    "device": {
+      "name": "NVIDIA L4",
+      "capability": [
+        8,
+        9
+      ],
+      "visible_devices": 1,
+      "supported_hosts": [
+        "Linux"
+      ],
+      "l2_bytes": 50331648,
+      "physical_peak_gb_s": 300
+    },
+    "dtype": "float16",
+    "native_bfloat16": {
+      "status": "supported",
+      "reason": "SM89 supports native BF16; RMS accumulation remains FP32"
+    },
+    "arithmetic": "FP16 storage, FP32 compute",
+    "parity_tolerances": {
+      "atol": 0.002,
+      "rtol": 0.001
+    },
+    "epsilon": 1e-05,
+    "modes": [
+      "eager",
+      "graph"
+    ],
+    "matrix": [
+      {
+        "case": 0,
+        "rows": 1,
+        "width": 4096,
+        "seed": 207575,
+        "live_tensor_bytes": 24576,
+        "logical_interface_bytes": 40960,
+        "exceeds_l2": false
+      },
+      {
+        "case": 1,
+        "rows": 1,
+        "width": 8192,
+        "seed": 207576,
+        "live_tensor_bytes": 49152,
+        "logical_interface_bytes": 81920,
+        "exceeds_l2": false
+      },
+      {
+        "case": 2,
+        "rows": 16,
+        "width": 4096,
+        "seed": 207577,
+        "live_tensor_bytes": 270336,
+        "logical_interface_bytes": 532480,
+        "exceeds_l2": false
+      },
+      {
+        "case": 3,
+        "rows": 16,
+        "width": 8192,
+        "seed": 207578,
+        "live_tensor_bytes": 540672,
+        "logical_interface_bytes": 1064960,
+        "exceeds_l2": false
+      },
+      {
+        "case": 4,
+        "rows": 128,
+        "width": 4096,
+        "seed": 207579,
+        "live_tensor_bytes": 2105344,
+        "logical_interface_bytes": 4202496,
+        "exceeds_l2": false
+      },
+      {
+        "case": 5,
+        "rows": 128,
+        "width": 8192,
+        "seed": 207580,
+        "live_tensor_bytes": 4210688,
+        "logical_interface_bytes": 8404992,
+        "exceeds_l2": false
+      },
+      {
+        "case": 6,
+        "rows": 1024,
+        "width": 4096,
+        "seed": 207581,
+        "live_tensor_bytes": 16785408,
+        "logical_interface_bytes": 33562624,
+        "exceeds_l2": false
+      },
+      {
+        "case": 7,
+        "rows": 1024,
+        "width": 8192,
+        "seed": 207582,
+        "live_tensor_bytes": 33570816,
+        "logical_interface_bytes": 67125248,
+        "exceeds_l2": false
+      },
+      {
+        "case": 8,
+        "rows": 4096,
+        "width": 4096,
+        "seed": 207583,
+        "live_tensor_bytes": 67117056,
+        "logical_interface_bytes": 134225920,
+        "exceeds_l2": true
+      },
+      {
+        "case": 9,
+        "rows": 4096,
+        "width": 8192,
+        "seed": 207584,
+        "live_tensor_bytes": 134234112,
+        "logical_interface_bytes": 268451840,
+        "exceeds_l2": true
+      }
+    ],
+    "arms": {
+      "required_custom_controls": [
+        "custom_split",
+        "custom_fused",
+        "candidate_shuffle",
+        "candidate_vector"
+      ],
+      "default": [
+        "custom_split",
+        "custom_fused",
+        "candidate_shuffle",
+        "candidate_vector",
+        "torch_native"
+      ],
+      "optional_explicit_opt_in": [
+        "torch_compile",
+        "vllm_cuda",
+        "liger_rms"
+      ],
+      "framework_parity_failure": "Record the failed mode and exclude the framework from both modes for its shape.",
+      "torch_native": [
+        "r.add_(x)",
+        "x.copy_(torch.nn.functional.rms_norm(r, (x.shape[-1],), weight=w, eps=1e-5))"
+      ],
+      "torch_compile": "Full-graph Inductor with nested CUDA graphs disabled. Verify backend entry and both mutations. Graph capture and parity alone do not establish the kernels executed by Inductor.",
+      "vllm_cuda": "Linux vLLM with a registered CUDA operator, recorded version and parity gate.",
+      "liger_rms": "Linux with an explicitly pinned installed Liger release, compatible Triton and parity gate."
+    },
+    "reference": "Independent CPU FP64 oracle after exact float16 residual rounding; exact residual, immutable weight, finite output within 0.002 + 0.001 * abs(reference), and an exact changed-byte rounding canary.",
+    "inputs": "Torch CPU generator with case seed, x/r FP32 draws cast to float16, w = (1 + 0.15 * FP32 draw) cast to float16, and r[0,0] = -x[0,0]. Digest contiguous little-endian float16 bytes and reuse immutable sources for every arm and round.",
+    "timing": {
+      "rounds_per_mode_and_shape": 120,
+      "warmups_per_arm_and_mode": 12,
+      "timing_processes_per_invocation": 1,
+      "calls_or_replays_per_sample": 1,
+      "event_resolution_us": 0.5,
+      "eviction_buffer_bytes": 201326592,
+      "sequence": "Reset x and r, write the independent eviction buffer, synchronize the stream, then time one call or replay.",
+      "caveat": "Eviction is a start-boundary procedure. Later kernels inside one operation can reuse cache. Eager CUDA events can include gaps between host-fed launches. Each sample is one operator execution.",
+      "percentiles": "Nearest rank; null when the requested rank is unresolved. Preserve original event readings.",
+      "ordering": "Seeded shuffled arm order within each paired round; eager and graph remain separate."
+    },
+    "roofline": {
+      "status": "unmeasured",
+      "opt_in": "--profile",
+      "eligible": "Custom-arm cases with live x + residual + weight larger than target L2.",
+      "throughput_basis": "Measured DRAM read and write bytes divided by summed active profiled GPU duration.",
+      "metrics": [
+        "dram__bytes_read.sum",
+        "dram__bytes_write.sum",
+        "gpu__time_duration.sum",
+        "sm__cycles_elapsed.avg.per_second"
+      ],
+      "replay_mode": {
+        "eager": "application",
+        "graph": "kernel"
+      },
+      "cache_control": "none",
+      "clock_control": "none",
+      "graph_profiling": "retain graph-level reports with counter results N/A until kernel membership is verified",
+      "unresolved": "Missing profiler, permission, metrics or target evidence leaves roofline N/A.",
+      "source": "https://docs.nvidia.com/nsight-compute/ProfilingGuide/"
+    },
+    "cuda_flags": [
+      "-O3",
+      "-gencode=arch=compute_89,code=sm_89",
+      "-Xptxas=-v"
+    ],
+    "source_sha256": {
+      "bench_roofline.py": "cbe22daa0154f0e839d0e4d4cee065bca0e2420b6537b4e71230d215318dbc2c",
+      "kernel.cu": "a6b3efa1bf341a5cdb69b14f9b75c449625ee34e8576302f37248b0ab49f08e3",
+      "kernel_candidate.cu": "d9158c3c1a83b8193c1731ade5a1052514d17b707cdafe38a4c118b0ed0781c6"
+    }
+  }
+}

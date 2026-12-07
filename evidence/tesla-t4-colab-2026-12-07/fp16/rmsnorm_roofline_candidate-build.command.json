@@ -1,0 +1,16 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    "/content/rmsnorm-t4-hpvnwnjc/runner/production/bench_roofline.py",
+    "--_build-extension",
+    "kernel_candidate.cu",
+    "--output",
+    "/content/rmsnorm-t4-hpvnwnjc/evidence/fp16",
+    "--device",
+    "t4",
+    "--storage",
+    "float16"
+  ],
+  "cwd": "/content"
+}

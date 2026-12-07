@@ -65,6 +65,22 @@ rows,width,path,samples,median_us_per_call,estimated_logical_bytes_per_call
 
 Open the [simulation](showcase/index.html), [archived measurements](showcase/measured.html), or [fusion crossover](showcase/fusion-crossover.html) directly from disk with their adjacent assets. The published exhibit is served separately through [GitHub Pages](https://paapa-kusi.github.io/fused-rmsnorm-cuda/).
 
+## Headline comparison with vLLM
+
+This separate L4 capture paired vLLM 0.20.1 with PyTorch 2.11.0+cu130. The stock L4 results below use PyTorch 2.14.1+cu130. All ten shapes passed seeded and changed-input parity in eager and CUDA Graph modes, with 120 paired rounds per cell. [Raw events and full matrix](evidence/nvidia-l4-vllm-colab-2026-12-07/README.md)
+
+| Storage at 4096×8192 | Mode | × vs vLLM fused_add_rms_norm | Custom p50 / p95 (µs) | vLLM p50 / p95 (µs) | × vs PyTorch |
+| --- | --- | ---: | ---: | ---: | ---: |
+| FP16, packed | Eager | 1.014× | 1,167.360 / 1,183.744 | 1,182.720 / 1,200.128 | 1.747× |
+| FP16, packed | Graph | 1.002× | 1,163.264 / 1,186.816 | 1,166.336 / 1,181.696 | 1.748× |
+| BF16, scalar shuffle | Eager | 0.975× | 1,208.320 / 1,220.608 | 1,178.624 / 1,190.912 | 1.684× |
+| BF16, scalar shuffle | Graph | 0.965× | 1,207.296 / 1,218.464 | 1,166.336 / 1,181.696 | 1.682× |
+
+Packed FP16 was close to vLLM at the headline shape, with a higher custom graph p95, and vLLM led in BF16 graph replay at all ten shapes. At BF16 1×8192, the custom graph path's paired ratio was 0.375×. [Same-stack L4 timings](evidence/nvidia-l4-vllm-colab-2026-12-07/summary.csv)
+
+
+The T4 vLLM timing is unavailable. The combined install failed during Numba dependency preparation, and the separate vLLM install timed out. [T4 install results](evidence/tesla-t4-colab-2026-12-07/README.md)
+
 ## Tesla T4 results
 
 At FP16 **4096×8192**, the packed kernel reached **269.0 GB/s (84.1% of nominal peak)** in a separate eager Nsight Compute capture. Original fused reached 240.3 GB/s (75.1%). The packed kernel moved 27.1% fewer measured DRAM bytes.
@@ -76,9 +92,32 @@ At FP16 **4096×8192**, the packed kernel reached **269.0 GB/s (84.1% of nominal
 | 4096×8192 | Eager | 2,226.176 / 2,246.720 | 1,175.616 / 1,187.872 | 1.894× |
 | 4096×8192 | Graph | 2,216.448 / 2,228.608 | 1,169.408 / 1,181.600 | 1.896× |
 
-Each row uses 120 paired rounds from one T4 timing process. PyTorch runs the eager add, RMSNorm and output-copy API, either directly or through graph replay. The default `torch.compile` arm failed the FP16 rounding canary and was excluded. vLLM, Liger and native BF16 are unmeasured.
+Each row uses 120 paired rounds from one T4 timing process. PyTorch runs the eager add, RMSNorm and output-copy API, either directly or through graph replay. The default `torch.compile` arm failed the FP16 rounding canary and was excluded. That capture had no vLLM, Liger or BF16 timings.
 
 [Full matrix, ablation and reproduction](evidence/tesla-t4-colab-2026-12-06/README.md) · [Raw CUDA events](evidence/tesla-t4-colab-2026-12-06/timings.csv) · [Nsight exports](evidence/tesla-t4-colab-2026-12-06/ncu/)
+
+## T4 and L4 external baselines
+
+Each row below reports 120 paired rounds at 4096×8192. Ratios divide baseline latency by the custom candidate latency in each round, then take the median. Eager and CUDA Graph results are separate.
+
+| GPU, storage | Mode | Custom p50 / p95 (µs) | × vs PyTorch | × vs Liger | × vs vLLM |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Tesla T4, packed FP16 | Eager | 1,173.504 / 1,185.920 | 1.890× | 1.684× | Unmeasured |
+| Tesla T4, packed FP16 | Graph | 1,170.336 / 1,178.080 | 1.890× | 1.682× | Unmeasured |
+| Tesla T4, BF16 storage | Eager | 1,935.392 / 2,244.576 | 1.148× | 1.023× | Unmeasured |
+| Tesla T4, BF16 storage | Graph | 1,930.432 / 1,947.648 | 1.146× | 1.020× | Unmeasured |
+| NVIDIA L4, packed FP16 | Eager | 1,095.680 / 1,112.064 | 1.878× | 1.783× | Unmeasured in this stack |
+| NVIDIA L4, packed FP16 | Graph | 1,090.560 / 1,106.944 | 1.885× | 1.792× | Unmeasured in this stack |
+| NVIDIA L4, BF16 | Eager | 1,134.592 / 1,144.832 | 1.814× | 1.721× | Unmeasured in this stack |
+| NVIDIA L4, BF16 | Graph | 1,131.520 / 1,142.784 | 1.820× | 1.726× | Unmeasured in this stack |
+
+The T4 repeat measured **266.58 GB/s (83.31% of peak)** for packed FP16 at 4096×8192. Liger used separate add, RMSNorm and copy. The failed vLLM install produced no timing rows. T4 BF16 storage uses FP32 compute on SM75, which lacks native BF16 arithmetic. [Raw T4 repeat, complete matrix and ablations](evidence/tesla-t4-colab-2026-12-07/README.md)
+
+L4 native-capable BF16 reached **268.05 GB/s (89.35% of peak)** with FP32 RMS accumulation. Packed FP16 reached **269.99 GB/s (90.00%)**. Default `torch.compile` failed parity on all ten L4 shapes in each dtype. Every FP16 shape and four BF16 shapes failed the changed-input rounding canary. The other six BF16 shapes failed seeded numerical parity. None have timing rows. The installed FP32 backward kernel ran on L4 and lost to PyTorch at 128×4096. [L4 matrix, parity, counters and backward](evidence/nvidia-l4-colab-2026-12-07/README.md)
+
+![Measured T4 and L4 DRAM bandwidth for the separate eager 4096×8192 profiler captures](evidence/colab-t4-l4-2026-12-07-dram.png)
+
+Select the matching T4 or L4 runtime and the `t4`, `l4`, or `l4-vllm` experiment profile, then choose **Runtime → Run all**. The notebook exports one ZIP with timings, parity, profiler output, and failed-arm diagnostics. [Open the reproducibility notebook in Colab](https://colab.research.google.com/github/paapa-kusi/fused-rmsnorm-cuda/blob/main/bench/colab_t4_baselines.ipynb)
 
 ## Archived measurements
 
@@ -112,7 +151,7 @@ The [CI guide](.github/ci/README.md) lists development checks and dependencies. 
 
 ## Limitations
 
-The T4 measurements cover one GPU session and one independent timing process. DRAM counters cover one eager shape per ablation arm. FP32 backward was slower than PyTorch, and the synthetic single-layer FP16 decode experiment gained 1.3% by median paired latency ratio. Full-model throughput and a matched PyTorch RTX 2070 run remain unmeasured.
+Each T4 or L4 capture uses one paired timing process per dtype. DRAM counters cover one eager shape per ablation arm. FP32 backward was slower than PyTorch, and the synthetic single-layer FP16 decode experiment gained 1.3% by median paired latency ratio. Full-model throughput and a matched PyTorch RTX 2070 run remain unmeasured.
 
 ## Roadmap
 

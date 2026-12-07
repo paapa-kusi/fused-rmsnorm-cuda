@@ -1,0 +1,10 @@
+{"case": 0, "rows": 1, "width": 4096, "method": "vllm_cuda", "status": "eligible_in_both_modes"}
+{"case": 1, "rows": 1, "width": 8192, "method": "vllm_cuda", "status": "eligible_in_both_modes"}
+{"case": 2, "rows": 16, "width": 4096, "method": "vllm_cuda", "status": "eligible_in_both_modes"}
+{"case": 3, "rows": 16, "width": 8192, "method": "vllm_cuda", "status": "eligible_in_both_modes"}
+{"case": 4, "rows": 128, "width": 4096, "method": "vllm_cuda", "status": "eligible_in_both_modes"}
+{"case": 5, "rows": 128, "width": 8192, "method": "vllm_cuda", "status": "eligible_in_both_modes"}
+{"case": 6, "rows": 1024, "width": 4096, "method": "vllm_cuda", "status": "eligible_in_both_modes"}
+{"case": 7, "rows": 1024, "width": 8192, "method": "vllm_cuda", "status": "eligible_in_both_modes"}
+{"case": 8, "rows": 4096, "width": 4096, "method": "vllm_cuda", "status": "eligible_in_both_modes"}
+{"case": 9, "rows": 4096, "width": 8192, "method": "vllm_cuda", "status": "eligible_in_both_modes"}

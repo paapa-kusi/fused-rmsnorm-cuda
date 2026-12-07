@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import torch; from vllm import _custom_ops as op;assert callable(op.fused_add_rms_norm);assert torch._C._dispatch_has_kernel_for_dispatch_key('_C::fused_add_rms_norm','CUDA')
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ModuleNotFoundError: No module named 'vllm'

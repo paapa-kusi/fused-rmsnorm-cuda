@@ -1,0 +1,5 @@
+{
+  "name": "rmsnorm_roofline_baseline",
+  "binary": "/content/rmsnorm-l4-af_1v7qe/evidence/fp16/rmsnorm_roofline_baseline/rmsnorm_roofline_baseline.so",
+  "sha256": "06dabaa6a63ca4dd30e25bab76544b1774d795d0f75c20eb2c3ddd01ddbc1be2"
+}

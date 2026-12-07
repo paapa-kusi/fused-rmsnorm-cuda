@@ -1,0 +1,5 @@
+{
+  "name": "rmsnorm_roofline_candidate",
+  "binary": "/content/rmsnorm-l4-af_1v7qe/evidence/fp16/rmsnorm_roofline_candidate/rmsnorm_roofline_candidate.so",
+  "sha256": "3f6fe3786552ec8899d922e9cef930209e9434bbf27bba9c79db8745380d4863"
+}

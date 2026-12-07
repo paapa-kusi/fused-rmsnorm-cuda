@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import math
 from collections import defaultdict
 from pathlib import Path
 from statistics import median
@@ -90,6 +91,59 @@ def decoder_gain():
             pairs[row["round"]][row["arm"]] = float(row["event_us"])
     return 100 * (median(p["pytorch_eager"] / p["custom_vector"] for p in pairs.values()) - 1)
 
+def _repeat_events(path):
+    groups, rounds = defaultdict(list), defaultdict(dict)
+    with path.open(newline="") as stream:
+        for row in csv.DictReader(stream):
+            group = tuple(row[key] for key in ("rows", "width", "mode"))
+            arm, duration = row["method"], float(row["event_us"])
+            pair = rounds[group].setdefault(row["round"], {})
+            if arm in pair or not 0 <= duration < math.inf:
+                raise ValueError(f"Duplicate or invalid event in {path}")
+            pair[arm] = duration
+            groups[(*group, arm)].append(duration)
+    return groups, rounds
+
+
+def _repeat_values(events, pairs, arm, comparison):
+    events = sorted(events)
+    count = len(events)
+    ratios = [p[arm] / p[comparison] for p in pairs.values() if min(p.get(arm, 0), p.get(comparison, 0)) >= .5]
+    return [count, *(events[math.ceil(count * q) - 1] for q in (.50, .95, .99)),
+            median(ratios) if ratios else None, len(ratios)]
+
+
+def _verify_repeat_dtype(records, path, comparison):
+    groups, rounds = _repeat_events(path)
+    keys = ("rows", "width", "mode", "arm")
+    if set(groups) != {tuple(row[key] for key in keys) for row in records}:
+        raise ValueError(f"Summary does not cover the measured arms in {path}")
+    values = ("n", "p50_us", "p95_us", "p99_us", "median_over_candidate", "paired_resolved")
+    for row in records:
+        group = tuple(row[key] for key in keys)
+        derived = _repeat_values(groups[group], rounds[group[:3]], group[-1], comparison)
+        expected = [float(row[key]) if row[key] else None for key in values]
+        if derived != expected:
+            raise ValueError(f"Summary does not match {path}: {group}")
+
+
+def verify_colab_repeats():
+    for folder in sorted((ROOT / "evidence").glob("*-colab-2026-12-07")):
+        summary = folder / "summary.csv"
+        if summary.is_file():
+            with summary.open(newline="") as stream:
+                records = list(csv.DictReader(stream))
+            for dtype, comparison in (("fp16", "candidate_vector"), ("bf16-storage", "candidate_shuffle")):
+                selected = [r for r in records if r["dtype"] == dtype]
+                if selected:
+                    _verify_repeat_dtype(selected, folder / dtype / "timings.csv", comparison)
+        for counter in sorted(folder.glob("ncu-export-*.csv")):
+            data = parse_ncu(counter.read_text(), 1)
+            peak = 320 if folder.name.startswith("tesla-t4") else 300
+            speed = data["achieved_dram_gb_s"]
+            print(f"{folder.name}/{counter.name}: {speed:.2f} GB/s ({speed/peak:.2%})")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--svg", type=Path)
@@ -113,6 +167,7 @@ def main():
     for label, value, _ in points:
         print(f"{label}: {value:.2f} GB/s ({value/3.2:.2f}%)")
     print(*archived_tokens(), sep="\n")
+    verify_colab_repeats()
     if args.svg:
         args.svg.write_text(plot(points))
 

@@ -5,6 +5,9 @@ set -euo pipefail
 export RMSNORM_RUN_CUDA_TESTS=0
 shasum -a 256 -c evidence/legacy-rtx2070-sha256.txt
 (cd evidence/tesla-t4-colab-2026-12-06 && shasum -a 256 -c SHA256SUMS)
+for capture in evidence/*-colab-2026-12-07; do
+  (cd "$capture" && shasum -a 256 -c SHA256SUMS)
+done
 python -B -m production.plot_roofline
 for pattern in '*showcase.py' test_windows_capture.py test_kernel_candidate.py; do
   python -B -m unittest discover -s tests -p "$pattern" -v

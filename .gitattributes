@@ -11,3 +11,7 @@ evidence/rtx2070-fp32-holdout-2026-12-06/dispatch-holdout-protocol.md -text
 
 evidence/rtx2070-fp32-warp-2026-12-06/*.jsonl -text
 evidence/rtx2070-fp32-warp-2026-12-06/warp-variant-protocol.md -text
+
+# Colab capture hashes cover the exported bytes, including recorded log whitespace.
+evidence/*-colab-2026-12-07/** -text
+evidence/*-colab-2026-12-07/**/*.txt whitespace=-blank-at-eol,-blank-at-eof
