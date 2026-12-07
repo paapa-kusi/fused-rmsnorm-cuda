@@ -79,7 +79,7 @@ jobs:
         run: python -m ruff check --target-version py310 --select E9,F63,F7,F82 app.py fused_rmsnorm_cuda production showcase windows tests .github/ci
       - name: Require Radon CC at most 10 in active Python source
         run: |
-          report="$(radon cc -n C -s app.py fused_rmsnorm_cuda production windows showcase .github/ci)"
+          report="$(radon cc -n C -s app.py fused_rmsnorm_cuda production windows showcase .github/ci bench/third_party/vllm_rmsnorm)"
           if [[ -n "$report" ]]; then
             printf '%s\n' "$report"
             exit 1
