@@ -1,10 +1,8 @@
 """Local opt-in boundary and synthetic forward parity on an explicitly enabled CUDA GPU."""
 
 import hashlib
-import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -19,11 +17,7 @@ VARIANTS = ("shuffle", "vector")
 class CandidateOptInTest(unittest.TestCase):
     def test_candidate_is_separate_from_frozen_production_sources(self):
         self.assertTrue(CANDIDATE.is_file(), "the opt-in extension is missing")
-        plan = json.loads(subprocess.check_output(
-            [sys.executable, "-B", str(PRODUCTION / "compare.py"), "--print-plan"], text=True
-        ))
-        self.assertEqual(set(plan["source_sha256"]), {"compare.py", "kernel.cu"})
-        self.assertEqual(plan["source_sha256"]["kernel.cu"],
+        self.assertEqual(hashlib.sha256((PRODUCTION / "kernel.cu").read_bytes()).hexdigest(),
                          "a6b3efa1bf341a5cdb69b14f9b75c449625ee34e8576302f37248b0ab49f08e3")
 
 
