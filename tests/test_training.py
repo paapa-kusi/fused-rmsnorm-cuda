@@ -52,6 +52,44 @@ class TrainingTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "CUDA-enabled PyTorch"):
                 public_op.load_cuda_training()
 
+    def test_fake_forward_and_backward_preserve_tensor_metadata(self):
+        from torch._subclasses.fake_tensor import FakeTensor, FakeTensorMode
+
+        with FakeTensorMode():
+            x = torch.empty((2, 7), dtype=torch.float64, requires_grad=True)
+            residual = torch.empty_like(x, requires_grad=True)
+            weight = torch.empty(7, dtype=x.dtype, requires_grad=True)
+            y, updated = public_op.forward(x, residual, weight)
+            gradients = torch.autograd.grad(y.sum() + updated.sum(), (x, residual, weight))
+
+        expected = (x, residual, x, residual, weight)
+        for actual, original in zip((y, updated, *gradients), expected, strict=True):
+            self.assertIsInstance(actual, FakeTensor)
+            self.assertEqual(actual.shape, original.shape)
+            self.assertEqual(actual.dtype, original.dtype)
+            self.assertEqual(actual.device, original.device)
+            self.assertTrue(actual.is_contiguous())
+
+    def test_cpu_aot_forward_and_backward_match_eager(self):
+        from torch._functorch.aot_autograd import aot_function, make_boxed_func
+
+        graphs = []
+
+        def capture(graph, _):
+            graphs.append(graph)
+            return make_boxed_func(graph.forward)
+
+        args = inputs(rows=2, width=7)
+        compiled = aot_function(public_op.forward, fw_compiler=capture)
+        expected, actual = public_op.forward(*args), compiled(*args)
+        for lhs, rhs in zip(actual, expected, strict=True):
+            torch.testing.assert_close(lhs, rhs)
+        expected_grad = torch.autograd.grad(sum(t.square().sum() for t in expected), args)
+        actual_grad = torch.autograd.grad(sum(t.square().sum() for t in actual), args)
+        for lhs, rhs in zip(actual_grad, expected_grad, strict=True):
+            torch.testing.assert_close(lhs, rhs)
+        self.assertEqual(len(graphs), 2)
+
     def test_gradcheck_registered_operator(self):
         self.assertTrue(torch.autograd.gradcheck(
             lambda *args: training.forward(*args, 1e-4), inputs()

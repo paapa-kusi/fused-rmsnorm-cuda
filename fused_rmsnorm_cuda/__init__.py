@@ -64,6 +64,17 @@ _TRAINING.impl("forward", _cpu_forward, "CPU")
 _TRAINING.impl("backward", _cpu_backward, "CPU")
 
 
+@torch.library.register_fake("rmsnorm_training::forward")
+def _fake_forward(x, residual, weight, epsilon):
+    _validate_forward(x, residual, weight, epsilon)
+    return torch.empty_like(x), torch.empty_like(residual), x.new_empty((x.shape[0], 1))
+
+
+@torch.library.register_fake("rmsnorm_training::backward")
+def _fake_backward(residual, inverse, weight, dy, dr_out):
+    return torch.empty_like(residual), torch.empty_like(residual), torch.empty_like(weight)
+
+
 def _setup_context(ctx, inputs, output):
     _, _, weight, _ = inputs
     _, residual, inverse = output
