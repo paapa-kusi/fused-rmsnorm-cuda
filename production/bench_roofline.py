@@ -865,6 +865,92 @@ def record_optional_eligibility(output, optional_state, row):
     append_jsonl(output / "arm-shape-eligibility.jsonl", [row])
 
 
+def _verify_mode(case, method, mode, action, eligibility):
+    compile_count = len(eligibility[method]["inductor_graphs"]) if method == "torch_compile" else None
+    evidence = case.verify_seed(action)
+    selected = evidence["selected_variant"]
+    if mode == "eager" and method in CUSTOM[2:] and selected != method.removeprefix("candidate_"):
+        raise ParityError(f"{method} selected {selected!r} in eager mode")
+    if (method == "torch_compile" and mode == "eager"
+            and len(eligibility[method]["inductor_graphs"]) <= compile_count):
+        raise ParityError("TorchDynamo did not invoke the Inductor backend for this static shape")
+    case.verify_canary(action)
+    return evidence
+
+
+def _parity_exclusion(case, method, mode, error, identity):
+    label = f"case {identity['case']}, {method}, {mode}"
+    if isinstance(error, ParityError) and method in CUSTOM:
+        raise ParityError(f"{label}: {error}") from error
+    exclude = isinstance(error, ParityError) or (method in OPTIONAL and optional_backend_error(error, mode))
+    if not exclude or blocking_cuda_error(error, mode):
+        raise RuntimeError(f"{label}: {error}") from error
+    try:
+        case.recover_stream()
+    except Exception as recovery_error:
+        raise RuntimeError(f"{label}: CUDA stream recovery failed after {error}: {recovery_error}") from recovery_error
+    return {**identity, "method": method, "failed_mode": mode,
+            "status": "ineligible_in_both_modes", "error_type": type(error).__name__,
+            "reason": str(error), "stream_recovered": True}
+
+
+def _verified_actions(case, identity, arms, eligibility, output, exclusions):
+    actions = {mode: {} for mode in MODES}
+    for method, arm in arms.items():
+        checks = []
+        actions["eager"][method] = functools.partial(case.eager, arm)
+        for mode in MODES:
+            try:
+                if mode == "graph":
+                    actions[mode][method] = case.capture(method, arm)
+                evidence = _verify_mode(case, method, mode, actions[mode][method], eligibility)
+            except Exception as error:
+                exclusion = _parity_exclusion(case, method, mode, error, identity)
+                for mode_actions in actions.values():
+                    mode_actions.pop(method, None)
+                exclusions.append(exclusion)
+                append_jsonl(output / "parity-exclusions.jsonl", [exclusion])
+                if method in OPTIONAL:
+                    record_optional_eligibility(output, eligibility[method], exclusion)
+                break
+            checks.append({**identity, "method": method, "mode": mode, "changed_input_exact": True, **evidence})
+        else:
+            append_jsonl(output / "parity.jsonl", checks)
+            if method in OPTIONAL:
+                record_optional_eligibility(
+                    output, eligibility[method], {**identity, "method": method, "status": "eligible_in_both_modes"},
+                )
+    return actions
+
+
+def _case_samples(case, identity, actions, stream, start, end, output, timing_log):
+    for mode in MODES:
+        for method, action in actions[mode].items():
+            context = {**identity, "pid": os.getpid(), "mode": mode, "method": method, "phase": "warmup"}
+            try:
+                for _ in range(WARMUPS):
+                    case.prepare()
+                    action()
+                stream.synchronize()
+            except Exception as error:
+                raise timing_failure(output, context, error) from error
+        rng = random.Random(f"{SEED}:{identity['case']}:{mode}")
+        for turn in range(ROUNDS):
+            methods = list(actions[mode])
+            rng.shuffle(methods)
+            for pos, method in enumerate(methods):
+                sample = {
+                    **identity, "pid": os.getpid(), "mode": mode, "round": turn, "order": pos, "method": method,
+                }
+                try:
+                    sample.update(case.sample(actions[mode][method], start, end))
+                except Exception as error:
+                    raise timing_failure(output, {**sample, "phase": "sample"}, error) from error
+                timing_log.write(json.dumps(sample, allow_nan=False) + "\n")
+                timing_log.flush()
+                yield sample
+
+
 def run_timings(torch, output, arms, eligibility):
     stream = torch.cuda.Stream()
     stream.wait_stream(torch.cuda.current_stream())
@@ -884,88 +970,9 @@ def run_timings(torch, output, arms, eligibility):
             case = Case(torch, index, rows, width, stream, eviction)
             identity = {"case": index, "rows": rows, "width": width}
             append_jsonl(output / "inputs.jsonl", [{**identity, "seed": SEED + index, "sha256": case.inputs()}])
-            actions = {mode: {} for mode in MODES}
-            for method, arm in arms.items():
-                checks = []
-                actions["eager"][method] = functools.partial(case.eager, arm)
-                for mode in MODES:
-                    try:
-                        if mode == "graph":
-                            actions[mode][method] = case.capture(method, arm)
-                        action = actions[mode][method]
-                        compile_count = (
-                            len(eligibility[method]["inductor_graphs"]) if method == "torch_compile" else None
-                        )
-                        evidence = case.verify_seed(action)
-                        selected = evidence["selected_variant"]
-                        if mode == "eager" and method in CUSTOM[2:] and selected != method.removeprefix("candidate_"):
-                            raise ParityError(f"{method} selected {selected!r} in eager mode")
-                        if (method == "torch_compile" and mode == "eager"
-                                and len(eligibility[method]["inductor_graphs"]) <= compile_count):
-                            raise ParityError("TorchDynamo did not invoke the Inductor backend for this static shape")
-                        case.verify_canary(action)
-                    except Exception as error:
-                        label = f"case {index}, {method}, {mode}"
-                        if isinstance(error, ParityError) and method in CUSTOM:
-                            raise ParityError(f"{label}: {error}") from error
-                        exclude = isinstance(error, ParityError) or (
-                            method in OPTIONAL and optional_backend_error(error, mode)
-                        )
-                        if not exclude or blocking_cuda_error(error, mode):
-                            raise RuntimeError(f"{label}: {error}") from error
-                        try:
-                            case.recover_stream()
-                        except Exception as recovery_error:
-                            raise RuntimeError(
-                                f"{label}: CUDA stream recovery failed after {error}: {recovery_error}"
-                            ) from recovery_error
-                        for mode_actions in actions.values():
-                            mode_actions.pop(method, None)
-                        exclusion = {
-                            **identity, "method": method, "failed_mode": mode,
-                            "status": "ineligible_in_both_modes", "error_type": type(error).__name__,
-                            "reason": str(error), "stream_recovered": True,
-                        }
-                        exclusions.append(exclusion)
-                        append_jsonl(output / "parity-exclusions.jsonl", [exclusion])
-                        if method in OPTIONAL:
-                            record_optional_eligibility(output, eligibility[method], exclusion)
-                        break
-                    checks.append({
-                        **identity, "method": method, "mode": mode, "changed_input_exact": True, **evidence,
-                    })
-                else:
-                    append_jsonl(output / "parity.jsonl", checks)
-                    if method in OPTIONAL:
-                        record_optional_eligibility(
-                            output, eligibility[method], {**identity, "method": method, "status": "eligible_in_both_modes"},
-                        )
-            for mode in MODES:
-                for method, action in actions[mode].items():
-                    context = {**identity, "pid": os.getpid(), "mode": mode, "method": method, "phase": "warmup"}
-                    try:
-                        for _ in range(WARMUPS):
-                            case.prepare()
-                            action()
-                        stream.synchronize()
-                    except Exception as error:
-                        raise timing_failure(output, context, error) from error
-                rng = random.Random(f"{SEED}:{index}:{mode}")
-                for turn in range(ROUNDS):
-                    methods = list(actions[mode])
-                    rng.shuffle(methods)
-                    for pos, method in enumerate(methods):
-                        sample = {
-                            **identity, "pid": os.getpid(), "mode": mode, "round": turn, "order": pos, "method": method,
-                        }
-                        try:
-                            sample.update(case.sample(actions[mode][method], start, end))
-                        except Exception as error:
-                            raise timing_failure(output, {**sample, "phase": "sample"}, error) from error
-                        timing_log.write(json.dumps(sample, allow_nan=False) + "\n")
-                        timing_log.flush()
-                        all_records.append(sample)
-            del action, actions, case
+            actions = _verified_actions(case, identity, arms, eligibility, output, exclusions)
+            all_records.extend(_case_samples(case, identity, actions, stream, start, end, output, timing_log))
+            del actions, case
     return summarize(all_records), exclusions
 
 

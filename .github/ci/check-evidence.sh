@@ -3,7 +3,10 @@ set -euo pipefail
 
 # CPU validation of archived evidence and deterministic exhibit generators.
 export RMSNORM_RUN_CUDA_TESTS=0
-for pattern in '*showcase.py' test_compare_sm75.py test_windows_capture.py test_kernel_candidate.py; do
+shasum -a 256 -c evidence/legacy-rtx2070-sha256.txt
+(cd evidence/tesla-t4-colab-2026-12-06 && shasum -a 256 -c SHA256SUMS)
+python -B -m production.plot_roofline
+for pattern in '*showcase.py' test_windows_capture.py test_kernel_candidate.py; do
   python -B -m unittest discover -s tests -p "$pattern" -v
 done
 
