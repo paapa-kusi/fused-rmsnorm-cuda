@@ -2,7 +2,7 @@
 
 The stock-stack capture used one NVIDIA L4, PyTorch 2.14.1+cu130, CUDA 13.0 and an SM89 build. Forward timings use the ten-shape matrix and 120 shuffled, paired, one-call CUDA event samples per shape and mode. The 192 MiB eviction pass is outside the event interval, and the L4 has 48 MiB of L2. Only the large profiled working set is used for headline bandwidth. [Invocation and input fingerprints](fp16/invocation.json) · [BF16 invocation](bf16-storage/invocation.json)
 
-PyTorch eager and Liger-Kernel 0.8.6 (Triton 3.8.0, FP32 `gemma` casting, zero offset) passed exact residual and changed-input parity in both modes. Liger composed add, RMSNorm and copy. Default `torch.compile` could execute its smoke tests, then failed the exact rounded-output canary on all ten shapes in each dtype, so neither mode has compiled timing rows. vLLM was absent in the stock PyTorch environment. [FP16 exclusions](fp16/parity-exclusions.jsonl) · [BF16 exclusions](bf16-storage/parity-exclusions.jsonl)
+PyTorch eager and Liger-Kernel 0.8.6 (Triton 3.8.0, FP32 `gemma` casting, zero offset) passed exact residual and changed-input parity in both modes. Liger composed add, RMSNorm and copy. Default `torch.compile` could execute its smoke tests, then failed the exact changed-input rounding canary on ten FP16 shapes and four BF16 shapes. The six remaining BF16 shapes failed seeded numerical parity. Neither mode has compiled timing rows. vLLM was absent in the stock PyTorch environment. [FP16 exclusions](fp16/parity-exclusions.jsonl) · [BF16 exclusions](bf16-storage/parity-exclusions.jsonl)
 
 | Storage at 4096×8192 | Mode | Custom p50 / p95 (µs) | PyTorch p50 / p95 (µs) | Liger p50 / p95 (µs) | Paired × vs PyTorch | Paired × vs Liger |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -11,7 +11,7 @@ PyTorch eager and Liger-Kernel 0.8.6 (Triton 3.8.0, FP32 `gemma` casting, zero o
 | BF16, scalar shuffle | Eager | 1,134.592 / 1,144.832 | 2,058.240 / 2,074.624 | 1,951.744 / 1,967.104 | 1.814 | 1.721 |
 | BF16, scalar shuffle | Graph | 1,131.520 / 1,142.784 | 2,060.288 / 2,074.592 | 1,952.768 / 1,965.024 | 1.820 | 1.726 |
 
-Ratios are medians of baseline divided by candidate latency in the same round. Quantiles are nearest rank. The dataset has 14,400 FP16 and 7,200 BF16 resolved event observations. The L4 supports native BF16, and normalization still widens arithmetic to FP32 before narrowing the stored outputs. [Full summaries](summary.csv) · [Raw FP16](fp16/timings.csv) · [Raw BF16](bf16-storage/timings.csv)
+Ratios are medians of baseline divided by candidate latency in the same round. Quantiles are nearest rank. The dataset has 14,400 FP16 and 7,200 BF16 resolved event observations. The L4 supports native BF16, and this scalar BF16-storage kernel widens arithmetic to FP32 before narrowing the stored outputs. The matrix covers widths 4096 and 8192. [Full summaries](summary.csv) · [Raw FP16](fp16/timings.csv) · [Raw BF16](bf16-storage/timings.csv)
 
 ## Eager Nsight ablation
 
