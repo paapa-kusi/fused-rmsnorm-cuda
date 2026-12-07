@@ -99,9 +99,22 @@ The T4 repeat measured **266.58 GB/s (83.31% of peak)** for packed FP16 at 4096�
 
 L4 native-capable BF16 reached **268.05 GB/s (89.35% of peak)** with FP32 RMS accumulation. Packed FP16 reached **269.99 GB/s (90.00%)**. Default `torch.compile` failed parity on all ten L4 shapes in each dtype. Every FP16 shape and four BF16 shapes failed the changed-input rounding canary. The other six BF16 shapes failed seeded numerical parity. None have timing rows. The installed FP32 backward kernel ran on L4 and lost to PyTorch at 128×4096. [L4 matrix, parity, counters and backward](evidence/nvidia-l4-colab-2026-12-07/README.md)
 
+### Direct vLLM comparison on L4
+
+This separate L4 capture paired vLLM 0.20.1 with PyTorch 2.11.0+cu130. The stock L4 results above use PyTorch 2.14.1+cu130. All ten shapes passed seeded and changed-input parity for each dtype and mode. [Raw events and full matrix](evidence/nvidia-l4-vllm-colab-2026-12-07/README.md)
+
+| Storage at 4096×8192 | Mode | Custom p50 / p95 (µs) | vLLM p50 / p95 (µs) | × vs PyTorch | × vs vLLM |
+| --- | --- | ---: | ---: | ---: | ---: |
+| FP16, packed | Eager | 1,167.360 / 1,183.744 | 1,182.720 / 1,200.128 | 1.747× | 1.014× |
+| FP16, packed | Graph | 1,163.264 / 1,186.816 | 1,166.336 / 1,181.696 | 1.748× | 1.002× |
+| BF16, scalar shuffle | Eager | 1,208.320 / 1,220.608 | 1,178.624 / 1,190.912 | 1.684× | 0.975× |
+| BF16, scalar shuffle | Graph | 1,207.296 / 1,218.464 | 1,166.336 / 1,181.696 | 1.682× | 0.965× |
+
+Packed FP16 was close to vLLM at the headline shape, and vLLM led in BF16 graph replay at all ten shapes. At BF16 1×8192, the custom graph path's paired ratio was 0.375×. [Same-stack L4 timings](evidence/nvidia-l4-vllm-colab-2026-12-07/summary.csv)
+
 ![Measured T4 and L4 DRAM bandwidth for the separate eager 4096×8192 profiler captures](evidence/colab-t4-l4-2026-12-07-dram.png)
 
-Select the matching T4 or L4 runtime and experiment profile, then choose **Runtime → Run all**. The notebook exports one ZIP with timings, parity, profiler output, and failed-arm diagnostics. [Open the reproducibility notebook in Colab](https://colab.research.google.com/github/paapa-kusi/fused-rmsnorm-cuda/blob/main/bench/colab_t4_baselines.ipynb)
+Select the matching T4 or L4 runtime and the `t4`, `l4`, or `l4-vllm` experiment profile, then choose **Runtime → Run all**. The notebook exports one ZIP with timings, parity, profiler output, and failed-arm diagnostics. [Open the reproducibility notebook in Colab](https://colab.research.google.com/github/paapa-kusi/fused-rmsnorm-cuda/blob/main/bench/colab_t4_baselines.ipynb)
 
 ## Archived measurements
 

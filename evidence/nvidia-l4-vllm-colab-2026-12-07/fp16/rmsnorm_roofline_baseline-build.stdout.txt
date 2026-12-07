@@ -1,0 +1,18 @@
+[1/2] /usr/local/cuda/bin/nvcc -MD -MF kernel.cuda.o.d -DTORCH_EXTENSION_NAME=rmsnorm_roofline_baseline -DTORCH_API_INCLUDE_EXTENSION_H -isystem /content/rmsnorm-l4-vllm-byzuaa6a/compat-venv/lib/python3.13/site-packages/torch/include -isystem /content/rmsnorm-l4-vllm-byzuaa6a/compat-venv/lib/python3.13/site-packages/torch/include/torch/csrc/api/include -isystem /usr/local/cuda/include -isystem /usr/include/python3.13 -D__CUDA_NO_HALF_OPERATORS__ -D__CUDA_NO_HALF_CONVERSIONS__ -D__CUDA_NO_BFLOAT16_CONVERSIONS__ -D__CUDA_NO_HALF2_OPERATORS__ --expt-relaxed-constexpr --compiler-options '-fPIC' -O3 -gencode=arch=compute_89,code=sm_89 -Xptxas=-v -std=c++17 -c /content/rmsnorm-l4-vllm-byzuaa6a/runner/production/kernel.cu -o kernel.cuda.o 
+ptxas info    : 28 bytes gmem, 224 bytes cmem[4]
+ptxas info    : Compiling entry function '_ZN41_GLOBAL__N__678b7673_9_kernel_cu_1a3674e83rmsILb0EEEvP6__halfS2_PKS1_if' for 'sm_89'
+ptxas info    : Function properties for _ZN41_GLOBAL__N__678b7673_9_kernel_cu_1a3674e83rmsILb0EEEvP6__halfS2_PKS1_if
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 32 registers, used 1 barriers, 1024 bytes smem, 384 bytes cmem[0]
+ptxas info    : Compile time = 23.233 ms
+ptxas info    : Compiling entry function '_ZN41_GLOBAL__N__678b7673_9_kernel_cu_1a3674e83rmsILb1EEEvP6__halfS2_PKS1_if' for 'sm_89'
+ptxas info    : Function properties for _ZN41_GLOBAL__N__678b7673_9_kernel_cu_1a3674e83rmsILb1EEEvP6__halfS2_PKS1_if
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 26 registers, used 1 barriers, 1024 bytes smem, 384 bytes cmem[0]
+ptxas info    : Compile time = 20.257 ms
+ptxas info    : Compiling entry function '_ZN41_GLOBAL__N__678b7673_9_kernel_cu_1a3674e812add_residualEPK6__halfPS0_i' for 'sm_89'
+ptxas info    : Function properties for _ZN41_GLOBAL__N__678b7673_9_kernel_cu_1a3674e812add_residualEPK6__halfPS0_i
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 10 registers, used 0 barriers, 372 bytes cmem[0]
+ptxas info    : Compile time = 1.371 ms
+[2/2] c++ kernel.cuda.o -shared -L/content/rmsnorm-l4-vllm-byzuaa6a/compat-venv/lib/python3.13/site-packages/torch/lib -lc10 -lc10_cuda -ltorch_cpu -ltorch_cuda -ltorch -ltorch_python -L/usr/local/cuda/lib64 -lcudart -o rmsnorm_roofline_baseline.so

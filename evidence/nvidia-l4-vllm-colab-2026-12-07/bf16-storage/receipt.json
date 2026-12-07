@@ -1,0 +1,800 @@
+{
+  "status": "completed",
+  "protocol": "nvidia-l4-bf16-storage-rmsnorm-roofline-v1",
+  "origin": "physical-run",
+  "pid": 5671,
+  "device": {
+    "name": "NVIDIA L4",
+    "capability": [
+      8,
+      9
+    ],
+    "total_memory_bytes": 23659151360,
+    "uuid": "[GPU UUID redacted]",
+    "l2_bytes_specification": 50331648,
+    "l2_bytes_reported_by_torch": 50331648,
+    "physical_peak_gb_s_specification": 300,
+    "torch": "2.11.0+cu130",
+    "torch_cuda": "13.0",
+    "torch_git_version": "70d99e998b4955e0049d13a98d77ae1b14db1f45",
+    "torch_build_config": "PyTorch built with:\n  - GCC 13.3\n  - C++ Version: 201703\n  - Intel(R) oneAPI Math Kernel Library Version 2024.2-Product Build 20240605 for Intel(R) 64 architecture applications\n  - Intel(R) MKL-DNN v3.10.2 (Git Hash f1d471933dc852f956fd05389f9313c7148783d5)\n  - OpenMP 201511 (a.k.a. OpenMP 4.5)\n  - LAPACK is enabled (usually provided by MKL)\n  - NNPACK is enabled\n  - CPU capability usage: AVX512\n  - CUDA Runtime 13.0\n  - NVCC architecture flags: -gencode;arch=compute_75,code=sm_75;-gencode;arch=compute_80,code=sm_80;-gencode;arch=compute_86,code=sm_86;-gencode;arch=compute_90,code=sm_90;-gencode;arch=compute_100,code=sm_100;-gencode;arch=compute_120,code=sm_120\n  - CuDNN 91.9  (built against CUDA 13.1)\n  - Magma 2.6.1\n  - Build settings: BLAS_INFO=mkl, BUILD_TYPE=Release, COMMIT_SHA=70d99e998b4955e0049d13a98d77ae1b14db1f45, CUDA_VERSION=13.0, CUDNN_VERSION=9.19.0, CXX_COMPILER=/opt/rh/gcc-toolset-13/root/usr/bin/c++, CXX_FLAGS= -fvisibility-inlines-hidden -DUSE_PTHREADPOOL -DNDEBUG -DUSE_KINETO -DLIBKINETO_NOROCTRACER -DLIBKINETO_NOXPUPTI=ON -DUSE_FBGEMM -DUSE_MSLK -DUSE_PYTORCH_QNNPACK -DUSE_XNNPACK -DSYMBOLICATE_MOBILE_DEBUG_HANDLE -O2 -fPIC -DC10_NODEPRECATED -Wall -Wextra -Werror=return-type -Werror=non-virtual-dtor -Werror=range-loop-construct -Werror=bool-operation -Wnarrowing -Wno-missing-field-initializers -Wno-unknown-pragmas -Wno-unused-parameter -Wno-strict-overflow -Wno-strict-aliasing -Wno-stringop-overflow -Wsuggest-override -Wno-psabi -Wno-error=old-style-cast -faligned-new -Wno-maybe-uninitialized -fno-math-errno -fno-trapping-math -Werror=format -Wno-dangling-reference -Wno-error=dangling-reference -Wno-stringop-overflow, LAPACK_INFO=mkl, PERF_WITH_AVX=1, PERF_WITH_AVX2=1, TORCH_VERSION=2.11.0, USE_CUDA=ON, USE_CUDNN=ON, USE_CUSPARSELT=1, USE_GFLAGS=OFF, USE_GLOG=OFF, USE_GLOO=ON, USE_MKL=ON, USE_MKLDNN=ON, USE_MPI=OFF, USE_NCCL=1, USE_NNPACK=ON, USE_OPENMP=ON, USE_ROCM=OFF, USE_ROCM_KERNEL_ASSERT=OFF, USE_XCCL=OFF, USE_XPU=OFF, \n",
+    "python": "3.13.16 (main, Oct  1 2026, 15:40:24) [GCC 13.3.0]",
+    "platform": "Linux-6.6.159+-x86_64-with-glibc2.39"
+  },
+  "toolchain": {
+    "nvcc": "/usr/local/cuda/bin/nvcc",
+    "nvcc_version": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2025 NVIDIA Corporation\nBuilt on Wed_Aug_20_01:58:59_PM_PDT_2025\nCuda compilation tools, release 13.0, V13.0.88\nBuild cuda_13.0.r13.0/compiler.36424714_0",
+    "host_compiler": "/usr/bin/c++",
+    "host_compiler_version": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0\nCopyright (C) 2023 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.",
+    "cc_override": null,
+    "ninja": "/usr/local/bin/ninja",
+    "ninja_version": "1.13.2.git.kitware.jobserver-pipe-1",
+    "cuda_flags": [
+      "-O3",
+      "-gencode=arch=compute_89,code=sm_89",
+      "-Xptxas=-v"
+    ]
+  },
+  "clock_snapshots": {
+    "before": {
+      "status": "unavailable",
+      "reason": "Could not uniquely match nvidia-smi device"
+    },
+    "after": {
+      "status": "unavailable",
+      "reason": "Could not uniquely match nvidia-smi device"
+    }
+  },
+  "arm_eligibility": {
+    "torch_compile": {
+      "status": "not_requested"
+    },
+    "vllm_cuda": {
+      "status": "evaluated",
+      "version": "0.20.1",
+      "registration_source": "/content/rmsnorm-l4-vllm-byzuaa6a/compat-venv/lib/python3.13/site-packages/vllm/_custom_ops.py",
+      "registration_source_sha256": "2e559bbbffdde417ec6331e9535361ae26a0655a44a1eb2415e9b3bee967f22b",
+      "shape_eligibility": [
+        {
+          "case": 0,
+          "rows": 1,
+          "width": 4096,
+          "method": "vllm_cuda",
+          "status": "eligible_in_both_modes"
+        },
+        {
+          "case": 1,
+          "rows": 1,
+          "width": 8192,
+          "method": "vllm_cuda",
+          "status": "eligible_in_both_modes"
+        },
+        {
+          "case": 2,
+          "rows": 16,
+          "width": 4096,
+          "method": "vllm_cuda",
+          "status": "eligible_in_both_modes"
+        },
+        {
+          "case": 3,
+          "rows": 16,
+          "width": 8192,
+          "method": "vllm_cuda",
+          "status": "eligible_in_both_modes"
+        },
+        {
+          "case": 4,
+          "rows": 128,
+          "width": 4096,
+          "method": "vllm_cuda",
+          "status": "eligible_in_both_modes"
+        },
+        {
+          "case": 5,
+          "rows": 128,
+          "width": 8192,
+          "method": "vllm_cuda",
+          "status": "eligible_in_both_modes"
+        },
+        {
+          "case": 6,
+          "rows": 1024,
+          "width": 4096,
+          "method": "vllm_cuda",
+          "status": "eligible_in_both_modes"
+        },
+        {
+          "case": 7,
+          "rows": 1024,
+          "width": 8192,
+          "method": "vllm_cuda",
+          "status": "eligible_in_both_modes"
+        },
+        {
+          "case": 8,
+          "rows": 4096,
+          "width": 4096,
+          "method": "vllm_cuda",
+          "status": "eligible_in_both_modes"
+        },
+        {
+          "case": 9,
+          "rows": 4096,
+          "width": 8192,
+          "method": "vllm_cuda",
+          "status": "eligible_in_both_modes"
+        }
+      ]
+    },
+    "liger_rms": {
+      "status": "not_requested"
+    }
+  },
+  "parity_exclusions": [],
+  "timing_summary": [
+    {
+      "case": 0,
+      "mode": "eager",
+      "method": "candidate_shuffle",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 24.57600086927414,
+      "p95_us": 28.672000393271446,
+      "p99_us": 37.88800165057182,
+      "estimated_interface_gb_s_at_p50": 1.6666666077152432
+    },
+    {
+      "case": 0,
+      "mode": "eager",
+      "method": "torch_native",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 71.61600142717361,
+      "p95_us": 94.2080020904541,
+      "p99_us": 108.5439994931221,
+      "estimated_interface_gb_s_at_p50": 0.5719392200589734
+    },
+    {
+      "case": 0,
+      "mode": "eager",
+      "method": "vllm_cuda",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 27.648000046610832,
+      "p95_us": 36.86400130391121,
+      "p99_us": 41.98399931192398,
+      "estimated_interface_gb_s_at_p50": 1.4814814789839017
+    },
+    {
+      "case": 0,
+      "mode": "graph",
+      "method": "candidate_shuffle",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 21.503999829292297,
+      "p95_us": 28.672000393271446,
+      "p99_us": 33.79200026392937,
+      "estimated_interface_gb_s_at_p50": 1.9047619198826977
+    },
+    {
+      "case": 0,
+      "mode": "graph",
+      "method": "torch_native",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 17.40800030529499,
+      "p95_us": 21.503999829292297,
+      "p99_us": 25.599999353289604,
+      "estimated_interface_gb_s_at_p50": 2.352941135205587
+    },
+    {
+      "case": 0,
+      "mode": "graph",
+      "method": "vllm_cuda",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 12.28800043463707,
+      "p95_us": 23.48800003528595,
+      "p99_us": 27.648000046610832,
+      "estimated_interface_gb_s_at_p50": 3.3333332154304864
+    },
+    {
+      "case": 1,
+      "mode": "eager",
+      "method": "candidate_shuffle",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 35.840000957250595,
+      "p95_us": 40.95999896526337,
+      "p99_us": 46.08000069856644,
+      "estimated_interface_gb_s_at_p50": 2.285714224665142
+    },
+    {
+      "case": 1,
+      "mode": "eager",
+      "method": "torch_native",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 71.68000191450119,
+      "p95_us": 86.01599931716919,
+      "p99_us": 100.38399696350098,
+      "estimated_interface_gb_s_at_p50": 1.142857112332571
+    },
+    {
+      "case": 1,
+      "mode": "eager",
+      "method": "vllm_cuda",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 28.672000393271446,
+      "p95_us": 34.81600061058998,
+      "p99_us": 43.007999658584595,
+      "estimated_interface_gb_s_at_p50": 2.857142817953659
+    },
+    {
+      "case": 1,
+      "mode": "graph",
+      "method": "candidate_shuffle",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 32.76799991726875,
+      "p95_us": 35.840000957250595,
+      "p99_us": 38.91199827194214,
+      "estimated_interface_gb_s_at_p50": 2.5000000063118932
+    },
+    {
+      "case": 1,
+      "mode": "graph",
+      "method": "torch_native",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 21.503999829292297,
+      "p95_us": 24.57600086927414,
+      "p99_us": 29.69600073993206,
+      "estimated_interface_gb_s_at_p50": 3.8095238397653954
+    },
+    {
+      "case": 1,
+      "mode": "graph",
+      "method": "vllm_cuda",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 12.28800043463707,
+      "p95_us": 15.359999611973763,
+      "p99_us": 18.432000651955605,
+      "estimated_interface_gb_s_at_p50": 6.666666430860973
+    },
+    {
+      "case": 2,
+      "mode": "eager",
+      "method": "candidate_shuffle",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 24.57600086927414,
+      "p95_us": 28.672000393271446,
+      "p99_us": 30.719999223947525,
+      "estimated_interface_gb_s_at_p50": 21.666665900298163
+    },
+    {
+      "case": 2,
+      "mode": "eager",
+      "method": "torch_native",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 69.63200122117996,
+      "p95_us": 93.18400174379349,
+      "p99_us": 104.44799810647964,
+      "estimated_interface_gb_s_at_p50": 7.647058689418158
+    },
+    {
+      "case": 2,
+      "mode": "eager",
+      "method": "vllm_cuda",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 28.672000393271446,
+      "p95_us": 36.86400130391121,
+      "p99_us": 43.007999658584595,
+      "estimated_interface_gb_s_at_p50": 18.571428316698785
+    },
+    {
+      "case": 2,
+      "mode": "graph",
+      "method": "candidate_shuffle",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 21.503999829292297,
+      "p95_us": 27.648000046610832,
+      "p99_us": 31.74399957060814,
+      "estimated_interface_gb_s_at_p50": 24.76190495847507
+    },
+    {
+      "case": 2,
+      "mode": "graph",
+      "method": "torch_native",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 19.45599913597107,
+      "p95_us": 23.552000522613525,
+      "p99_us": 30.719999223947525,
+      "estimated_interface_gb_s_at_p50": 27.36842226804629
+    },
+    {
+      "case": 2,
+      "mode": "graph",
+      "method": "vllm_cuda",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 13.311999849975109,
+      "p95_us": 21.503999829292297,
+      "p99_us": 28.672000393271446,
+      "estimated_interface_gb_s_at_p50": 40.00000045079595
+    },
+    {
+      "case": 3,
+      "mode": "eager",
+      "method": "candidate_shuffle",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 35.840000957250595,
+      "p95_us": 41.98399931192398,
+      "p99_us": 49.15200173854828,
+      "estimated_interface_gb_s_at_p50": 29.71428492064685
+    },
+    {
+      "case": 3,
+      "mode": "eager",
+      "method": "torch_native",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 69.63200122117996,
+      "p95_us": 95.23200243711472,
+      "p99_us": 117.76000261306763,
+      "estimated_interface_gb_s_at_p50": 15.294117378836315
+    },
+    {
+      "case": 3,
+      "mode": "eager",
+      "method": "vllm_cuda",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 28.672000393271446,
+      "p95_us": 38.91199827194214,
+      "p99_us": 44.03200000524521,
+      "estimated_interface_gb_s_at_p50": 37.14285663339757
+    },
+    {
+      "case": 3,
+      "mode": "graph",
+      "method": "candidate_shuffle",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 33.79200026392937,
+      "p95_us": 37.88800165057182,
+      "p99_us": 46.08000069856644,
+      "estimated_interface_gb_s_at_p50": 31.51515126900527
+    },
+    {
+      "case": 3,
+      "mode": "graph",
+      "method": "torch_native",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 25.599999353289604,
+      "p95_us": 27.648000046610832,
+      "p99_us": 31.74399957060814,
+      "estimated_interface_gb_s_at_p50": 41.60000105090442
+    },
+    {
+      "case": 3,
+      "mode": "graph",
+      "method": "vllm_cuda",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 15.359999611973763,
+      "p95_us": 19.45599913597107,
+      "p99_us": 22.52800017595291,
+      "estimated_interface_gb_s_at_p50": 69.3333350848407
+    },
+    {
+      "case": 4,
+      "mode": "eager",
+      "method": "candidate_shuffle",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 39.93599861860275,
+      "p95_us": 43.99999976158142,
+      "p99_us": 47.10400104522705,
+      "estimated_interface_gb_s_at_p50": 105.23077287073068
+    },
+    {
+      "case": 4,
+      "mode": "eager",
+      "method": "torch_native",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 71.68000191450119,
+      "p95_us": 89.08800035715103,
+      "p99_us": 98.30400347709656,
+      "estimated_interface_gb_s_at_p50": 58.628569862660896
+    },
+    {
+      "case": 4,
+      "mode": "eager",
+      "method": "vllm_cuda",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 38.91199827194214,
+      "p95_us": 43.007999658584595,
+      "p99_us": 50.175998359918594,
+      "estimated_interface_gb_s_at_p50": 108.00000479621343
+    },
+    {
+      "case": 4,
+      "mode": "graph",
+      "method": "candidate_shuffle",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 37.88800165057182,
+      "p95_us": 41.95199906826019,
+      "p99_us": 47.10400104522705,
+      "estimated_interface_gb_s_at_p50": 110.91891408679174
+    },
+    {
+      "case": 4,
+      "mode": "graph",
+      "method": "torch_native",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 35.840000957250595,
+      "p95_us": 41.98399931192398,
+      "p99_us": 49.12000149488449,
+      "estimated_interface_gb_s_at_p50": 117.25713972532179
+    },
+    {
+      "case": 4,
+      "mode": "graph",
+      "method": "vllm_cuda",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 26.623999699950218,
+      "p95_us": 30.719999223947525,
+      "p99_us": 36.86400130391121,
+      "estimated_interface_gb_s_at_p50": 157.84615562506403
+    },
+    {
+      "case": 5,
+      "mode": "eager",
+      "method": "candidate_shuffle",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 65.5359998345375,
+      "p95_us": 68.60800087451935,
+      "p99_us": 72.7040022611618,
+      "estimated_interface_gb_s_at_p50": 128.25000032380012
+    },
+    {
+      "case": 5,
+      "mode": "eager",
+      "method": "torch_native",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 71.68000191450119,
+      "p95_us": 91.13600105047226,
+      "p99_us": 111.61600053310394,
+      "estimated_interface_gb_s_at_p50": 117.25713972532179
+    },
+    {
+      "case": 5,
+      "mode": "eager",
+      "method": "vllm_cuda",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 54.27199974656105,
+      "p95_us": 59.39200147986412,
+      "p99_us": 62.463998794555664,
+      "estimated_interface_gb_s_at_p50": 154.86792525150287
+    },
+    {
+      "case": 5,
+      "mode": "graph",
+      "method": "candidate_shuffle",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 62.463998794555664,
+      "p95_us": 68.57600063085556,
+      "p99_us": 71.68000191450119,
+      "estimated_interface_gb_s_at_p50": 134.55737964589895
+    },
+    {
+      "case": 5,
+      "mode": "graph",
+      "method": "torch_native",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 56.32000043988228,
+      "p95_us": 60.416001826524734,
+      "p99_us": 62.463998794555664,
+      "estimated_interface_gb_s_at_p50": 149.2363624707665
+    },
+    {
+      "case": 5,
+      "mode": "graph",
+      "method": "vllm_cuda",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 40.95999896526337,
+      "p95_us": 46.08000069856644,
+      "p99_us": 50.175998359918594,
+      "estimated_interface_gb_s_at_p50": 205.20000518378814
+    },
+    {
+      "case": 6,
+      "mode": "eager",
+      "method": "candidate_shuffle",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 166.9120043516159,
+      "p95_us": 171.03999853134155,
+      "p99_us": 174.0799993276596,
+      "estimated_interface_gb_s_at_p50": 201.07974935881282
+    },
+    {
+      "case": 6,
+      "mode": "eager",
+      "method": "torch_native",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 178.17600071430206,
+      "p95_us": 184.32000279426575,
+      "p99_us": 203.77600193023682,
+      "estimated_interface_gb_s_at_p50": 188.36781533679329
+    },
+    {
+      "case": 6,
+      "mode": "eager",
+      "method": "vllm_cuda",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 162.81600296497345,
+      "p95_us": 169.98399794101715,
+      "p99_us": 179.19999361038208,
+      "estimated_interface_gb_s_at_p50": 206.13836102597554
+    },
+    {
+      "case": 6,
+      "mode": "graph",
+      "method": "candidate_shuffle",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 162.81600296497345,
+      "p95_us": 166.9120043516159,
+      "p99_us": 172.03199863433838,
+      "estimated_interface_gb_s_at_p50": 206.13836102597554
+    },
+    {
+      "case": 6,
+      "mode": "graph",
+      "method": "torch_native",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 177.15199291706085,
+      "p95_us": 181.2479943037033,
+      "p99_us": 186.36800348758698,
+      "estimated_interface_gb_s_at_p50": 189.4566549737511
+    },
+    {
+      "case": 6,
+      "mode": "graph",
+      "method": "vllm_cuda",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 148.47999811172485,
+      "p95_us": 153.60000729560852,
+      "p99_us": 155.5519998073578,
+      "estimated_interface_gb_s_at_p50": 226.0413821849968
+    },
+    {
+      "case": 7,
+      "mode": "eager",
+      "method": "candidate_shuffle",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 325.6320059299469,
+      "p95_us": 336.89600229263306,
+      "p99_us": 339.9679958820343,
+      "estimated_interface_gb_s_at_p50": 206.13836102597554
+    },
+    {
+      "case": 7,
+      "mode": "eager",
+      "method": "torch_native",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 358.39998722076416,
+      "p95_us": 365.53600430488586,
+      "p99_us": 383.0080032348633,
+      "estimated_interface_gb_s_at_p50": 187.29143524955754
+    },
+    {
+      "case": 7,
+      "mode": "eager",
+      "method": "vllm_cuda",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 319.487988948822,
+      "p95_us": 333.8240087032318,
+      "p99_us": 348.1599986553192,
+      "estimated_interface_gb_s_at_p50": 210.10257137006997
+    },
+    {
+      "case": 7,
+      "mode": "graph",
+      "method": "candidate_shuffle",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 318.4640109539032,
+      "p95_us": 328.73600721359253,
+      "p99_us": 333.8240087032318,
+      "estimated_interface_gb_s_at_p50": 210.7781277982968
+    },
+    {
+      "case": 7,
+      "mode": "graph",
+      "method": "torch_native",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 356.3520014286041,
+      "p95_us": 361.4720106124878,
+      "p99_us": 366.5919899940491,
+      "estimated_interface_gb_s_at_p50": 188.36781533679329
+    },
+    {
+      "case": 7,
+      "mode": "graph",
+      "method": "vllm_cuda",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 304.1279911994934,
+      "p95_us": 310.2720081806183,
+      "p99_us": 314.2719864845276,
+      "estimated_interface_gb_s_at_p50": 220.71381110056737
+    },
+    {
+      "case": 8,
+      "mode": "eager",
+      "method": "candidate_shuffle",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 602.1119952201843,
+      "p95_us": 609.279990196228,
+      "p99_us": 617.4719929695129,
+      "estimated_interface_gb_s_at_p50": 222.92517183770002
+    },
+    {
+      "case": 8,
+      "mode": "eager",
+      "method": "torch_native",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 864.2560243606567,
+      "p95_us": 879.6160221099854,
+      "p99_us": 886.784017086029,
+      "estimated_interface_gb_s_at_p50": 155.30805249439268
+    },
+    {
+      "case": 8,
+      "mode": "eager",
+      "method": "vllm_cuda",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 594.9440002441406,
+      "p95_us": 605.184018611908,
+      "p99_us": 611.2639904022217,
+      "estimated_interface_gb_s_at_p50": 225.61101539795206
+    },
+    {
+      "case": 8,
+      "mode": "graph",
+      "method": "candidate_shuffle",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 599.0399718284607,
+      "p95_us": 605.184018611908,
+      "p99_us": 608.2559823989868,
+      "estimated_interface_gb_s_at_p50": 224.0683866058216
+    },
+    {
+      "case": 8,
+      "mode": "graph",
+      "method": "torch_native",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 875.5199909210205,
+      "p95_us": 886.784017086029,
+      "p99_us": 892.9280042648315,
+      "estimated_interface_gb_s_at_p50": 153.30994311026342
+    },
+    {
+      "case": 8,
+      "mode": "graph",
+      "method": "vllm_cuda",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 580.6080102920532,
+      "p95_us": 588.8000130653381,
+      "p99_us": 591.871976852417,
+      "estimated_interface_gb_s_at_p50": 231.18165375032055
+    },
+    {
+      "case": 9,
+      "mode": "eager",
+      "method": "candidate_shuffle",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 1208.3200216293335,
+      "p95_us": 1220.6079959869385,
+      "p99_us": 1223.680019378662,
+      "estimated_interface_gb_s_at_p50": 222.16948754851535
+    },
+    {
+      "case": 9,
+      "mode": "eager",
+      "method": "torch_native",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 2034.6879959106445,
+      "p95_us": 2050.015926361084,
+      "p99_us": 2054.1439056396484,
+      "estimated_interface_gb_s_at_p50": 131.9375946285326
+    },
+    {
+      "case": 9,
+      "mode": "eager",
+      "method": "vllm_cuda",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 1178.6240339279175,
+      "p95_us": 1190.9120082855225,
+      "p99_us": 1193.984031677246,
+      "estimated_interface_gb_s_at_p50": 227.7671524356664
+    },
+    {
+      "case": 9,
+      "mode": "graph",
+      "method": "candidate_shuffle",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 1207.2960138320923,
+      "p95_us": 1218.4640169143677,
+      "p99_us": 1220.6079959869385,
+      "estimated_interface_gb_s_at_p50": 222.35792790195993
+    },
+    {
+      "case": 9,
+      "mode": "graph",
+      "method": "torch_native",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 2031.615972518921,
+      "p95_us": 2046.976089477539,
+      "p99_us": 2050.0481128692627,
+      "estimated_interface_gb_s_at_p50": 132.13709856157368
+    },
+    {
+      "case": 9,
+      "mode": "graph",
+      "method": "vllm_cuda",
+      "samples": 120,
+      "unresolved": 0,
+      "p50_us": 1166.3360595703125,
+      "p95_us": 1181.696057319641,
+      "p99_us": 1188.86399269104,
+      "estimated_interface_gb_s_at_p50": 230.16680123814382
+    }
+  ],
+  "roofline": {
+    "status": "not_requested"
+  }
+}

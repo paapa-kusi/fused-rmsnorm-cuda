@@ -1,0 +1,14 @@
+{
+  "torch_compile": {
+    "status": "not_requested"
+  },
+  "vllm_cuda": {
+    "status": "preflight_passed",
+    "version": "0.20.1",
+    "registration_source": "/content/rmsnorm-l4-vllm-byzuaa6a/compat-venv/lib/python3.13/site-packages/vllm/_custom_ops.py",
+    "registration_source_sha256": "2e559bbbffdde417ec6331e9535361ae26a0655a44a1eb2415e9b3bee967f22b"
+  },
+  "liger_rms": {
+    "status": "not_requested"
+  }
+}
