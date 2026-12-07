@@ -1,0 +1,1 @@
+FP32 backward parity and paired CUDA event timings completed.

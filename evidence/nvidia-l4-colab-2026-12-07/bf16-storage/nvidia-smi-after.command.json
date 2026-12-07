@@ -1,0 +1,8 @@
+{
+  "argv": [
+    "/opt/bin/nvidia-smi",
+    "--query-gpu=uuid,name,driver_version,clocks.current.sm,clocks.current.memory,temperature.gpu,pstate",
+    "--format=csv,noheader,nounits"
+  ],
+  "cwd": "/content"
+}
