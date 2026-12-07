@@ -18,3 +18,5 @@ The evidence CI job enforces Radon CC ≤10 in active Python source, including t
 ## Hardware blockers
 
 The T4 and L4 Colab captures used approved subscription compute units. The notebook also supports a browser-started runtime. A fresh allocation depends on account eligibility. The Alienware RTX 2070 had CUDA PyTorch in `t3gpu` and no discoverable nvcc. Use a free authorized runtime or an approved workspace-local CUDA toolchain for the next GPU acceptance run.
+
+The standalone vLLM v0.20.1 comparator is staged for the FP16 T4 matrix. Its source hashes and CPU rounding fixture are reproducible. Local PyTorch is CPU-only, so CUDA compilation, live parity and T4 vLLM latency are pending. Use a newly approved Linux T4 allocation and the [smoke and timing commands](bench/third_party/vllm_rmsnorm/README.md). The L4 vLLM receipt covers the separately installed wheel.

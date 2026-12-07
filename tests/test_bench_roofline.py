@@ -51,6 +51,26 @@ class PlanTest(unittest.TestCase):
             "physical_peak_gb_s": 320,
         })
 
+    def test_vendored_arm_requires_t4_before_creating_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "run"
+            with self.assertRaisesRegex(bench.GuardError, "Linux Tesla T4"):
+                bench.run_live(output, [bench.VLLM_VENDOR_ARM], None, False)
+            self.assertFalse(output.exists())
+
+    def test_vendored_arm_fails_closed_on_smoke_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            helper = MagicMock()
+            helper.build.return_value = (MagicMock(), {})
+            helper.smoke.return_value = [{"mode": "graph", "rounded_gate": False}]
+            with (patch.object(bench.importlib.util, "spec_from_file_location"),
+                  patch.object(bench.importlib.util, "module_from_spec", return_value=helper)):
+                with self.assertRaisesRegex(bench.GuardError, "failed rounded"):
+                    bench.optional_arms(None, None, [bench.VLLM_VENDOR_ARM], output, None)
+            self.assertEqual(json.loads((output / "vllm-vendored-parity.json").read_text()),
+                             helper.smoke.return_value)
+
     def test_payload_estimate_and_unique_live_bytes_are_distinct(self):
         small = bench.footprint(128, 4096)
         self.assertEqual(small["live_tensor_bytes"], 4 * 128 * 4096 + 2 * 4096)
