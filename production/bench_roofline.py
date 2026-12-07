@@ -31,6 +31,7 @@ L2_BYTES, EVICTION_BYTES = 4 * 2**20, 16 * 2**20
 DEVICES = {
     "rtx2070": (DEVICE_NAME, PROTOCOL, 448, ("Windows", "Linux")),
     "t4": ("Tesla T4", "tesla-t4-fp16-rmsnorm-roofline-v1", 320, ("Linux",)),
+    "l4": ("NVIDIA L4", "nvidia-l4-fp16-rmsnorm-roofline-v1", 300, ("Linux",)),
 }
 EPSILON, ATOL, RTOL = 1e-5, 0.002, 0.001
 SEED, ROUNDS, WARMUPS, RESOLUTION_US = 207575, 120, 12, 0.5
@@ -41,7 +42,21 @@ CUSTOM = ("custom_split", "custom_fused", "candidate_shuffle", "candidate_vector
 OPTIONAL = ("torch_compile", "vllm_cuda", "liger_rms")
 BASELINES = (*CUSTOM, "torch_native")
 BUILD_NAMES = {"kernel.cu": "rmsnorm_roofline_baseline", "kernel_candidate.cu": "rmsnorm_roofline_candidate"}
-CUDA_FLAGS = ("-O3", "-gencode=arch=compute_75,code=sm_75", "-Xptxas=-v")
+def capability(target):
+    return (8, 9) if target == "l4" else CAPABILITY
+
+
+def cache_bytes(target):
+    return 48 * 2**20 if target == "l4" else L2_BYTES
+
+
+def eviction_bytes(target):
+    return 4 * cache_bytes(target)
+
+
+def cuda_flags(target):
+    sm = "".join(map(str, capability(target)))
+    return ("-O3", f"-gencode=arch=compute_{sm},code=sm_{sm}", "-Xptxas=-v")
 METRICS = (
     "dram__bytes_read.sum",
     "dram__bytes_write.sum",
@@ -81,13 +96,13 @@ def source_hashes():
     return {name: sha256(ROOT / name) for name in (Path(__file__).name, *BUILD_NAMES)}
 
 
-def footprint(rows, width):
+def footprint(rows, width, target="rtx2070"):
     elements = rows * width
     live = 4 * elements + 2 * width
     return {
         "live_tensor_bytes": live,
         "logical_interface_bytes": 8 * elements + 2 * width,
-        "exceeds_l2": live > L2_BYTES,
+        "exceeds_l2": live > cache_bytes(target),
     }
 
 
@@ -100,19 +115,24 @@ def plan(target="rtx2070", storage="float16"):
         "protocol": protocol if storage == "float16" else protocol.replace("fp16", "bf16-storage"),
         "status": "plan only",
         "device": {
-            "name": name, "capability": CAPABILITY, "visible_devices": 1,
-            "supported_hosts": list(hosts), "l2_bytes": L2_BYTES,
+            "name": name, "capability": capability(target), "visible_devices": 1,
+            "supported_hosts": list(hosts), "l2_bytes": cache_bytes(target),
             "physical_peak_gb_s": peak,
         },
         "dtype": storage,
-        "native_bfloat16": {"status": "unsupported", "reason": "SM75 lacks native BF16"},
-        "arithmetic": "BF16 storage, FP32 compute, SM75 (no native BF16 ALU)" if storage == "bfloat16"
-        else "FP16 storage, FP32 compute",
+        "native_bfloat16": (
+            {"status": "supported", "reason": "SM89 supports native BF16; RMS accumulation remains FP32"}
+            if target == "l4" else {"status": "unsupported", "reason": "SM75 lacks native BF16"}
+        ),
+        "arithmetic": {
+            ("bfloat16", True): "BF16 on native-capable SM89 hardware, FP32 RMS compute",
+            ("bfloat16", False): "BF16 storage, FP32 compute, SM75 (no native BF16 ALU)",
+        }.get((storage, target == "l4"), "FP16 storage, FP32 compute"),
         "parity_tolerances": {"atol": atol, "rtol": rtol},
         "epsilon": EPSILON,
         "modes": MODES,
         "matrix": [
-            {"case": i, "rows": r, "width": w, "seed": SEED + i, **footprint(r, w)}
+            {"case": i, "rows": r, "width": w, "seed": SEED + i, **footprint(r, w, target)}
             for i, (r, w) in enumerate(SHAPES)
         ],
         "arms": {
@@ -143,7 +163,7 @@ def plan(target="rtx2070", storage="float16"):
             "rounds_per_mode_and_shape": ROUNDS, "warmups_per_arm_and_mode": WARMUPS,
             "timing_processes_per_invocation": 1,
             "calls_or_replays_per_sample": 1, "event_resolution_us": RESOLUTION_US,
-            "eviction_buffer_bytes": EVICTION_BYTES,
+            "eviction_buffer_bytes": eviction_bytes(target),
             "sequence": "Reset x and r, write the independent eviction buffer, synchronize the stream, then time one call or replay.",
             "caveat": (
                 "Eviction is a start-boundary procedure. Later kernels inside one operation can reuse cache. "
@@ -154,7 +174,7 @@ def plan(target="rtx2070", storage="float16"):
         },
         "roofline": {
             "status": "unmeasured", "opt_in": "--profile" if fp16_run else None,
-            "eligible": "Custom-arm cases with live x + residual + weight footprint greater than the 4 MiB L2.",
+            "eligible": "Custom-arm cases with live x + residual + weight larger than target L2.",
             "throughput_basis": "Measured DRAM read and write bytes divided by summed active profiled GPU duration.",
             "metrics": METRICS,
             "replay_mode": PROFILER_REPLAY.copy(), "cache_control": "none", "clock_control": "none",
@@ -162,7 +182,7 @@ def plan(target="rtx2070", storage="float16"):
             "unresolved": "Missing profiler, permission, metrics or target evidence leaves roofline N/A.",
             "source": "https://docs.nvidia.com/nsight-compute/ProfilingGuide/",
         },
-        "cuda_flags": CUDA_FLAGS,
+        "cuda_flags": cuda_flags(target),
         "source_sha256": source_hashes(),
     }
 
@@ -442,24 +462,24 @@ def require_device(target="rtx2070"):
     if count != 1:
         raise GuardError(f"Expected one visible CUDA device; found {count}")
     props = torch.cuda.get_device_properties(0)
-    if props.name != name or (props.major, props.minor) != CAPABILITY:
-        raise GuardError(f"Expected {name} sm_75; found {props.name} sm_{props.major}{props.minor}")
+    if props.name != name or (props.major, props.minor) != capability(target):
+        raise GuardError(f"Expected {name} {capability(target)}; found {props.name} sm_{props.major}{props.minor}")
     if not callable(getattr(torch.nn.functional, "rms_norm", None)):
         raise GuardError("Installed Torch lacks torch.nn.functional.rms_norm")
     observed_l2 = getattr(props, "L2_cache_size", None)
-    if observed_l2 is not None and observed_l2 != L2_BYTES:
-        raise GuardError(f"Expected 4 MiB L2; Torch reports {observed_l2} bytes")
+    if observed_l2 is not None and observed_l2 != cache_bytes(target):
+        raise GuardError(f"Expected {cache_bytes(target)} bytes L2; Torch reports {observed_l2} bytes")
     return torch, {
-        "name": props.name, "capability": list(CAPABILITY), "total_memory_bytes": props.total_memory,
+        "name": props.name, "capability": list(capability(target)), "total_memory_bytes": props.total_memory,
         "uuid": str(props.uuid) if getattr(props, "uuid", None) else None,
-        "l2_bytes_specification": L2_BYTES, "l2_bytes_reported_by_torch": observed_l2,
+        "l2_bytes_specification": cache_bytes(target), "l2_bytes_reported_by_torch": observed_l2,
         "physical_peak_gb_s_specification": peak, "torch": torch.__version__,
         "torch_cuda": torch.version.cuda, "torch_git_version": getattr(torch.version, "git_version", None),
         "torch_build_config": torch.__config__.show(), "python": sys.version, "platform": platform.platform(),
     }
 
 
-def require_toolchain(torch, logs=None):
+def require_toolchain(torch, logs=None, target="rtx2070"):
     from torch.utils.cpp_extension import CUDA_HOME, get_cxx_compiler
 
     def probe(args, stem, **kwargs):
@@ -483,8 +503,9 @@ def require_toolchain(torch, logs=None):
     torch_cuda = re.match(r"\d+\.\d+", torch.version.cuda)
     if not toolkit or not torch_cuda or toolkit[1] != torch_cuda[0]:
         raise GuardError(f"CUDA_HOME nvcc release must match Torch CUDA {torch.version.cuda}; got {version!r}")
-    if "sm_75" not in probe([nvcc, "--list-gpu-code"], "nvcc-targets").split():
-        raise GuardError(f"{nvcc} cannot target sm_75")
+    required_arch = "sm_" + "".join(map(str, capability(target)))
+    if required_arch not in probe([nvcc, "--list-gpu-code"], "nvcc-targets").split():
+        raise GuardError(f"{nvcc} cannot target {required_arch}")
     if os.name == "nt" and not os.environ.get("VSCMD_ARG_TGT_ARCH") == "x64":
         raise GuardError("Run from a Visual Studio x64 Native Tools command prompt")
     ccbin = os.environ.get("CC")
@@ -502,7 +523,7 @@ def require_toolchain(torch, logs=None):
         "host_compiler_version": compiler_version.strip(),
         "cc_override": ccbin, "ninja": ninja,
         "ninja_version": probe([ninja, "--version"], "ninja-version").strip(),
-        "cuda_flags": CUDA_FLAGS,
+        "cuda_flags": cuda_flags(target),
     }
 
 
@@ -532,14 +553,14 @@ def python_child(*args):
     return [sys.executable, "-B", str(Path(__file__).resolve()), *map(str, args)]
 
 
-def build_child(source, output):
+def build_child(source, output, target="rtx2070"):
     from torch.utils.cpp_extension import load
 
     build = output / BUILD_NAMES[source]
     build.mkdir()
     extension = load(
         name=BUILD_NAMES[source], sources=[str(ROOT / source)], build_directory=str(build),
-        extra_cuda_cflags=list(CUDA_FLAGS), extra_cflags=["/O2"] if os.name == "nt" else ["-O3"],
+        extra_cuda_cflags=list(cuda_flags(target)), extra_cflags=["/O2"] if os.name == "nt" else ["-O3"],
         with_cuda=True, verbose=True,
     )
     binary = Path(extension.__file__).resolve()
@@ -975,7 +996,7 @@ def _case_samples(case, identity, actions, stream, start, end, output, timing_lo
                 yield sample
 
 
-def run_timings(torch, output, arms, eligibility, **case_options):
+def run_timings(torch, output, arms, eligibility, *, target="rtx2070", **case_options):
     stream = torch.cuda.Stream()
     stream.wait_stream(torch.cuda.current_stream())
     all_records, exclusions = [], []
@@ -984,7 +1005,7 @@ def run_timings(torch, output, arms, eligibility, **case_options):
         torch.inference_mode(),
         torch.cuda.stream(stream),
     ):
-        eviction = torch.arange(EVICTION_BYTES // 4, device="cuda", dtype=torch.int32)
+        eviction = torch.arange(eviction_bytes(target) // 4, device="cuda", dtype=torch.int32)
         start, end = (torch.cuda.Event(enable_timing=True) for _ in range(2))
         # Events are lazily initialized on their first record.
         start.record(stream)
@@ -1000,7 +1021,7 @@ def run_timings(torch, output, arms, eligibility, **case_options):
     return summarize(all_records), exclusions
 
 
-def profile_target(output, case_index, method, mode, target="rtx2070"):
+def profile_target(output, case_index, method, mode, target="rtx2070", storage="float16"):
     torch, device = require_device(target)
     from torch.cuda.profiler import profile as cuda_profile
     start_device = json.loads((output / "runtime.json").read_text(encoding="utf-8"))["device"]
@@ -1010,8 +1031,8 @@ def profile_target(output, case_index, method, mode, target="rtx2070"):
     stream = torch.cuda.Stream()
     stream.wait_stream(torch.cuda.current_stream())
     with torch.inference_mode(), torch.cuda.stream(stream):
-        eviction = torch.arange(EVICTION_BYTES // 4, device="cuda", dtype=torch.int32)
-        case = Case(torch, case_index, *SHAPES[case_index], stream, eviction)
+        eviction = torch.arange(eviction_bytes(target) // 4, device="cuda", dtype=torch.int32)
+        case = Case(torch, case_index, *SHAPES[case_index], stream, eviction, storage)
         with (output / "inputs.jsonl").open(encoding="utf-8") as log:
             expected = next(record for line in log if (record := json.loads(line))["case"] == case_index)
         if case.inputs() != expected["sha256"]:
@@ -1045,7 +1066,7 @@ def run_profiles(output, target="rtx2070"):
     replay_options["graph"].extend(["--graph-profiling", "graph"])
     for mode in MODES:
         for index, (rows, width) in enumerate(SHAPES):
-            working_set = footprint(rows, width)
+            working_set = footprint(rows, width, target)
             if not working_set["exceeds_l2"]:
                 continue
             for method in CUSTOM:
@@ -1106,10 +1127,10 @@ def run_live(output, requested, liger_version, profile, target="rtx2070", storag
     })
     try:
         torch, device = require_device(target)
-        toolchain = require_toolchain(torch, logs=output)
+        toolchain = require_toolchain(torch, logs=output, target=target)
         write_json(output / "runtime.json", {"device": device, "toolchain": toolchain})
         before = telemetry(device, output / "nvidia-smi-before")
-        env = {**os.environ, "TORCH_CUDA_ARCH_LIST": "7.5"}
+        env = {**os.environ, "TORCH_CUDA_ARCH_LIST": ".".join(map(str, capability(target)))}
         sources = BUILD_NAMES if storage == "float16" else ("kernel_candidate.cu",)
         for source in sources:
             name = BUILD_NAMES[source]
@@ -1130,7 +1151,7 @@ def run_live(output, requested, liger_version, profile, target="rtx2070", storag
         external, eligibility = optional_arms(torch, native, requested, output, liger_version)
         arms.update(external)
         write_json(output / "arm-eligibility.json", eligibility)
-        summary, exclusions = run_timings(torch, output, arms, eligibility, storage=storage)
+        summary, exclusions = run_timings(torch, output, arms, eligibility, target=target, storage=storage)
         for state in eligibility.values():
             if state["status"] == "preflight_passed":
                 state["status"] = "evaluated"
@@ -1170,7 +1191,7 @@ def main(argv=None):
     parser.add_argument("--profile", action="store_true", help="also collect custom-arm Nsight Compute counters")
     args = parser.parse_args(argv)
     child = args._build_extension or args._profile_target
-    if args.storage == "bfloat16" and (args.profile or args._profile_target):
+    if args.storage == "bfloat16" and args.profile:
         parser.error("Nsight targets currently validate FP16 kernel signatures only")
     if (bool(args.output) != bool(args.run or child)):
         parser.error("--run requires --output and --output requires --run")
@@ -1189,19 +1210,19 @@ def main(argv=None):
                 raise GuardError("Worker plan differs from the timing invocation")
             if args._build_extension:
                 require_device(args.device)
-                build_child(args._build_extension, args.output)
+                build_child(args._build_extension, args.output, args.device)
             else:
                 case_index, method, mode = args._profile_target
                 index = int(case_index)
                 if method not in CUSTOM or mode not in MODES or not 0 <= index < len(SHAPES):
                     raise GuardError("Invalid profiler target")
-                if not footprint(*SHAPES[index])["exceeds_l2"]:
-                    raise GuardError("Profiler target does not exceed 4 MiB L2")
-                profile_target(args.output, index, method, mode, args.device)
+                if not footprint(*SHAPES[index], args.device)["exceeds_l2"]:
+                    raise GuardError("Profiler target does not exceed target L2")
+                profile_target(args.output, index, method, mode, args.device, args.storage)
             return 0
         if args.check_runtime:
             torch, device = require_device(args.device)
-            result = {"status": "runtime metadata checked", "device": device, "toolchain": require_toolchain(torch)}
+            result = {"status": "runtime metadata checked", "device": device, "toolchain": require_toolchain(torch, target=args.device)}
         elif args.run:
             receipt = run_live(args.output, args.optional_arm, args.liger_version, args.profile, args.device, args.storage)
             result = {

@@ -67,6 +67,17 @@ class PlanTest(unittest.TestCase):
         self.assertNotEqual(output, bench.canary_expected(round_residual=False, **options)[1])
         self.assertNotEqual(output, bench.canary_expected(round_normalized=True, **options)[1])
 
+    def test_l4_has_native_target_and_device_specific_cache_boundary(self):
+        plan = bench.plan("l4", "bfloat16")
+        self.assertEqual(plan["device"]["capability"], (8, 9))
+        self.assertEqual(plan["device"]["l2_bytes"], 48 * 2**20)
+        self.assertEqual(plan["device"]["physical_peak_gb_s"], 300)
+        self.assertIn("-gencode=arch=compute_89,code=sm_89", plan["cuda_flags"])
+        self.assertGreater(plan["timing"]["eviction_buffer_bytes"], plan["device"]["l2_bytes"])
+        self.assertEqual(plan["native_bfloat16"]["status"], "supported")
+        self.assertFalse(bench.footprint(1024, 8192, "l4")["exceeds_l2"])
+        self.assertTrue(bench.footprint(4096, 8192, "l4")["exceeds_l2"])
+
     def test_payload_estimate_and_unique_live_bytes_are_distinct(self):
         small = bench.footprint(128, 4096)
         self.assertEqual(small["live_tensor_bytes"], 4 * 128 * 4096 + 2 * 4096)
