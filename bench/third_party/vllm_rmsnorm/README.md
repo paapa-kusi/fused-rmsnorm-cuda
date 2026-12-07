@@ -75,3 +75,21 @@ Archive the console log, `vllm-vendored-build/module.json`,
 `vllm-vendored-parity.json`, invocation, runtime, eligibility and raw event files.
 The build outputs are replaceable, so retain source and binary digests with
 the measurement rather than committing the compiled extension.
+
+## Linux build-only result
+
+The source bundle from `5ca24d50f4649015d885978efc953cd70f55a4a7`
+compiled and loaded on Linux amd64 with CUDA Torch 2.11.0+cu130 and nvcc
+13.0.88. The container exposed no GPU. The benchmark's build helper resolved
+the registered operator, and `cuobjdump --list-elf` identified
+`rmsnorm_vllm_0201_sm75.1.sm_75.cubin` in the resulting library.
+[Build identity](../../../evidence/vllm-sm75-linux-build-2026-12-07/build-receipt.json)
+
+The build used the pinned `nvidia/cuda:13.0.2-devel-ubuntu24.04` amd64 image,
+Ubuntu packages `python3`, `python3-venv`, `python3-dev`, and `ninja-build`,
+and the [official cu130 Torch index](https://download.pytorch.org/whl/cu130/torch/).
+After creating a fresh environment and installing `torch==2.11.0+cu130`, run
+`python -B -m bench.third_party.vllm_rmsnorm.check build --output /tmp/vllm-sm75-build`
+and `cuobjdump --list-elf /tmp/vllm-sm75-build/rmsnorm_vllm_0201_sm75.so`.
+Run on the target T4 to establish parity and latency. The stock Colab T4
+Torch 2.14.1 stack was outside this build check.
