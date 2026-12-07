@@ -12,7 +12,7 @@ The installable operator exposes functional residual add plus RMSNorm through `f
 
 1. Extend installed-wheel GPU validation beyond the L4 FP32 forward and gradient checks. Graph replay, repeatability and additional training shapes remain open. [L4 evidence](evidence/nvidia-l4-colab-2026-12-07/README.md)
 2. Validate BF16 and the FP16 packed kernel through the public wheel interface before expanding its training dtype contract. The external-comparator captures use separate, pinned benchmark sources.
-3. Profile the backward reduction against same-input PyTorch. Measure one real small model with the same weights and settings before making a model-throughput claim.
+3. Profile the backward reduction against same-input PyTorch. The installed wheel passed local correctness checks inside a pinned pretrained SmolLM2 decoder. Measure matched CUDA model throughput before making a model speed claim. [Model receipt](evidence/smollm2-135m-cpu-correctness-2026-12-07/README.md)
 
 The evidence CI job enforces Radon CC ≤10 in active Python source, including the operator, benchmark, exhibit generators and Pages staging. Historical captures remain immutable. [Competitive assessment](docs/competitive.md)
 
