@@ -10,6 +10,7 @@ import hashlib
 import importlib.metadata
 import importlib.util
 import io
+from itertools import product
 import json
 import math
 import os
@@ -376,6 +377,18 @@ def append_jsonl(path, values):
             stream.write(json.dumps(row, allow_nan=False) + "\n")
 
 
+def _command_logs(output, stdout, stderr, status):
+    output.with_suffix(".stdout.txt").write_bytes(stdout)
+    output.with_suffix(".stderr.txt").write_bytes(stderr)
+    write_json(output.with_suffix(".status.json"), status)
+
+
+def _failed_command_logs(output, error):
+    stdout = getattr(error, "stdout", None) or b""
+    stderr = (getattr(error, "stderr", None) or b"") + b"\n" + str(error).encode()
+    _command_logs(output, stdout, stderr, {"error": type(error).__name__})
+
+
 def command(argv, *, output=None, env=None, timeout=30, check=True, include_stderr=False):
     """Capture exact argv, exit status and separate raw stdout/stderr for live commands."""
     argv = list(map(str, argv))
@@ -385,15 +398,10 @@ def command(argv, *, output=None, env=None, timeout=30, check=True, include_stde
         result = subprocess.run(argv, capture_output=True, timeout=timeout, env=env, check=False)
     except (OSError, subprocess.SubprocessError) as error:
         if output is not None:
-            output.with_suffix(".stdout.txt").write_bytes(getattr(error, "stdout", None) or b"")
-            stderr = getattr(error, "stderr", None) or b""
-            output.with_suffix(".stderr.txt").write_bytes(stderr + b"\n" + str(error).encode())
-            write_json(output.with_suffix(".status.json"), {"error": type(error).__name__})
+            _failed_command_logs(output, error)
         raise GuardError(f"{argv[0]} could not execute: {error}") from error
     if output is not None:
-        output.with_suffix(".stdout.txt").write_bytes(result.stdout)
-        output.with_suffix(".stderr.txt").write_bytes(result.stderr)
-        write_json(output.with_suffix(".status.json"), {"returncode": result.returncode})
+        _command_logs(output, result.stdout, result.stderr, {"returncode": result.returncode})
     stdout = result.stdout.decode(errors="replace")
     stderr = result.stderr.decode(errors="replace")
     if result.returncode and check:
@@ -402,6 +410,21 @@ def command(argv, *, output=None, env=None, timeout=30, check=True, include_stde
             detail = f"{detail[-1000:]} (complete logs: {output}.stdout.txt and {output}.stderr.txt)"
         raise GuardError(f"{argv[0]} exited {result.returncode}: {detail}")
     return result.returncode, stdout + stderr if include_stderr else stdout
+
+
+def _cuda_properties(torch, name):
+    count = torch.cuda.device_count()
+    if count != 1:
+        raise GuardError(f"Expected one visible CUDA device; found {count}")
+    props = torch.cuda.get_device_properties(0)
+    if props.name != name or (props.major, props.minor) != CAPABILITY:
+        raise GuardError(f"Expected {name} sm_75; found {props.name} sm_{props.major}{props.minor}")
+    if not callable(getattr(torch.nn.functional, "rms_norm", None)):
+        raise GuardError("Installed Torch lacks torch.nn.functional.rms_norm")
+    observed_l2 = getattr(props, "L2_cache_size", None)
+    if observed_l2 is not None and observed_l2 != L2_BYTES:
+        raise GuardError(f"Expected 4 MiB L2; Torch reports {observed_l2} bytes")
+    return props, observed_l2
 
 
 def require_device(target="rtx2070"):
@@ -419,17 +442,7 @@ def require_device(target="rtx2070"):
         raise GuardError("Torch has no CUDA build (torch.version.cuda is unset)")
     if not torch.cuda.is_available():
         raise GuardError("torch.cuda.is_available() is false")
-    count = torch.cuda.device_count()
-    if count != 1:
-        raise GuardError(f"Expected one visible CUDA device; found {count}")
-    props = torch.cuda.get_device_properties(0)
-    if props.name != name or (props.major, props.minor) != CAPABILITY:
-        raise GuardError(f"Expected {name} sm_75; found {props.name} sm_{props.major}{props.minor}")
-    if not callable(getattr(torch.nn.functional, "rms_norm", None)):
-        raise GuardError("Installed Torch lacks torch.nn.functional.rms_norm")
-    observed_l2 = getattr(props, "L2_cache_size", None)
-    if observed_l2 is not None and observed_l2 != L2_BYTES:
-        raise GuardError(f"Expected 4 MiB L2; Torch reports {observed_l2} bytes")
+    props, observed_l2 = _cuda_properties(torch, name)
     return torch, {
         "name": props.name, "capability": list(CAPABILITY), "total_memory_bytes": props.total_memory,
         "uuid": str(props.uuid) if getattr(props, "uuid", None) else None,
@@ -438,6 +451,33 @@ def require_device(target="rtx2070"):
         "torch_cuda": torch.version.cuda, "torch_git_version": getattr(torch.version, "git_version", None),
         "torch_build_config": torch.__config__.show(), "python": sys.version, "platform": platform.platform(),
     }
+
+
+def _cuda_toolkit_version(torch, nvcc, probe):
+    version = probe([nvcc, "--version"], "nvcc-version").strip()
+    toolkit = re.search(r"release (\d+\.\d+)", version)
+    torch_cuda = re.match(r"\d+\.\d+", torch.version.cuda)
+    if not toolkit or not torch_cuda or toolkit[1] != torch_cuda[0]:
+        raise GuardError(f"CUDA_HOME nvcc release must match Torch CUDA {torch.version.cuda}; got {version!r}")
+    if "sm_75" not in probe([nvcc, "--list-gpu-code"], "nvcc-targets").split():
+        raise GuardError(f"{nvcc} cannot target sm_75")
+    return version
+
+
+def _host_toolchain(compiler, probe):
+    if os.name == "nt" and not os.environ.get("VSCMD_ARG_TGT_ARCH") == "x64":
+        raise GuardError("Run from a Visual Studio x64 Native Tools command prompt")
+    ccbin = os.environ.get("CC")
+    if ccbin and not shutil.which(ccbin):
+        raise GuardError(f"Set CC to a valid host compiler executable; could not resolve {ccbin!r}")
+    if os.name == "nt":
+        # MSVC emits its version on stderr and exits nonzero because no source is supplied.
+        compiler_version = probe([compiler, "/Bv"], "host-compiler-version", check=False, include_stderr=True)
+        if "Microsoft" not in compiler_version or not re.search(r"\d+\.\d+\.\d+", compiler_version):
+            raise GuardError(f"Could not read the MSVC version from {compiler} /Bv")
+    else:
+        compiler_version = probe([compiler, "--version"], "host-compiler-version")
+    return compiler_version, ccbin
 
 
 def require_toolchain(torch, logs=None):
@@ -459,25 +499,8 @@ def require_toolchain(torch, logs=None):
     ninja = shutil.which("ninja")
     if not ninja:
         raise GuardError("Ninja was not found on PATH")
-    version = probe([nvcc, "--version"], "nvcc-version").strip()
-    toolkit = re.search(r"release (\d+\.\d+)", version)
-    torch_cuda = re.match(r"\d+\.\d+", torch.version.cuda)
-    if not toolkit or not torch_cuda or toolkit[1] != torch_cuda[0]:
-        raise GuardError(f"CUDA_HOME nvcc release must match Torch CUDA {torch.version.cuda}; got {version!r}")
-    if "sm_75" not in probe([nvcc, "--list-gpu-code"], "nvcc-targets").split():
-        raise GuardError(f"{nvcc} cannot target sm_75")
-    if os.name == "nt" and not os.environ.get("VSCMD_ARG_TGT_ARCH") == "x64":
-        raise GuardError("Run from a Visual Studio x64 Native Tools command prompt")
-    ccbin = os.environ.get("CC")
-    if ccbin and not shutil.which(ccbin):
-        raise GuardError(f"Set CC to a valid host compiler executable; could not resolve {ccbin!r}")
-    if os.name == "nt":
-        # MSVC emits its version on stderr and exits nonzero because no source is supplied.
-        compiler_version = probe([compiler, "/Bv"], "host-compiler-version", check=False, include_stderr=True)
-        if "Microsoft" not in compiler_version or not re.search(r"\d+\.\d+\.\d+", compiler_version):
-            raise GuardError(f"Could not read the MSVC version from {compiler} /Bv")
-    else:
-        compiler_version = probe([compiler, "--version"], "host-compiler-version")
+    version = _cuda_toolkit_version(torch, nvcc, probe)
+    compiler_version, ccbin = _host_toolchain(compiler, probe)
     return {
         "nvcc": str(nvcc), "nvcc_version": version, "host_compiler": compiler,
         "host_compiler_version": compiler_version.strip(),
@@ -617,36 +640,124 @@ def blocking_cuda_error(error, mode):
     return False
 
 
+def _known_backend_wrapper(item):
+    cls = type(item)
+    return (
+        isinstance(item, getattr(builtins, "BaseExceptionGroup", ()))
+        or cls.__module__ == "torch._dynamo.exc" and cls.__name__ in ("BackendCompilerFailed", "Unsupported")
+        or cls.__module__.startswith("triton.") and cls.__name__ in ("CompilationError", "PTXASError", "OutOfResources")
+    )
+
+
+def _optional_error_leaf(item, mode):
+    if isinstance(item, (ImportError, NotImplementedError)):
+        return True
+    if not isinstance(item, RuntimeError):
+        return False
+    message = backend_diagnostic(item, mode).strip().lower().removesuffix(".")
+    reason = re.sub(r"^(?:(?:cuda|hip)(?: runtime)? error: |triton error \[(?:cuda|hip)\]: )", "", message)
+    return (
+        reason == "no kernel image is available for execution on the device"
+        or mode == "graph" and reason == "operation not permitted when stream is capturing"
+        or re.fullmatch(r"could not run '[\w:.]+' with arguments from the 'cuda' backend", message)
+    )
+
+
 def optional_backend_error(error, mode):
     if blocking_cuda_error(error, mode):
         return False
     found_leaf = False
     for item, children in error_chain(error):
-        cls = type(item)
-        if children and (
-            isinstance(item, getattr(builtins, "BaseExceptionGroup", ()))
-            or cls.__module__ == "torch._dynamo.exc" and cls.__name__ in ("BackendCompilerFailed", "Unsupported")
-            or cls.__module__.startswith("triton.") and cls.__name__ in ("CompilationError", "PTXASError", "OutOfResources")
-        ):
+        if children and _known_backend_wrapper(item):
             continue
-        if not isinstance(item, (ImportError, NotImplementedError)):
-            if not isinstance(item, RuntimeError):
-                return False
-            message = backend_diagnostic(item, mode).strip().lower().removesuffix(".")
-            reason = re.sub(r"^(?:(?:cuda|hip)(?: runtime)? error: |triton error \[(?:cuda|hip)\]: )", "", message)
-            if not (
-                reason == "no kernel image is available for execution on the device"
-                or mode == "graph" and reason == "operation not permitted when stream is capturing"
-                or re.fullmatch(r"could not run '[\w:.]+' with arguments from the 'cuda' backend", message)
-            ):
-                return False
+        if not _optional_error_leaf(item, mode):
+            return False
         if not children:
             found_leaf = True
     return found_leaf
 
 
+def _torch_compile_arm(torch, native, output):
+    import torch._dynamo as dynamo
+    from torch._inductor.compile_fx import compile_fx
+
+    if dynamo.config.suppress_errors or os.environ.get("TORCHDYNAMO_DISABLE") == "1":
+        raise GuardError("TorchDynamo is disabled or configured to suppress backend failures")
+    triton_version = importlib.metadata.version("triton")
+    limit = "recompile_limit" if hasattr(dynamo.config, "recompile_limit") else "cache_size_limit"
+    compiler_limit = max(getattr(dynamo.config, limit), 2 * len(SHAPES))
+    setattr(dynamo.config, limit, compiler_limit)
+    os.environ["TORCHINDUCTOR_CACHE_DIR"] = str(output / "inductor-cache")
+    calls = []
+
+    def build_inductor(graph, inputs):
+        compiled = compile_fx(graph, inputs, config_patches={"triton.cudagraphs": False})
+        calls.append(str(graph.graph))
+        return compiled
+
+    compiled = torch.compile(native, backend=build_inductor, fullgraph=True, dynamic=False)
+    return compiled, {
+        "status": "preflight_passed", "triton_version": triton_version, "inductor_graphs": calls,
+        limit: compiler_limit, "nested_cudagraphs": False, "fullgraph": True,
+        "graph_evidence": "capture and arithmetic parity only; executed-kernel trace unavailable",
+    }
+
+
+def _vllm_arm(torch):
+    version = importlib.metadata.version("vllm")
+    if version != VLLM_VERSION:
+        raise GuardError(f"Expected installed vLLM {VLLM_VERSION}; found {version}")
+    from vllm import _custom_ops
+
+    if not torch._C._dispatch_has_kernel_for_dispatch_key("_C::fused_add_rms_norm", "CUDA"):
+        raise GuardError("vLLM _C::fused_add_rms_norm has no registered CUDA kernel")
+    vllm_op = torch.ops._C.fused_add_rms_norm.default
+    return lambda x, r, w: vllm_op(x, r, w, EPSILON), {
+        "status": "preflight_passed", "version": version, "registration_source": _custom_ops.__file__,
+        "registration_source_sha256": sha256(Path(_custom_ops.__file__)),
+    }
+
+
+def _liger_arm(liger_version):
+    import inspect
+
+    version = importlib.metadata.version("liger-kernel")
+    if version != liger_version:
+        raise GuardError(f"Expected installed liger-kernel {liger_version}; found {version}")
+    from liger_kernel.transformers.functional import liger_rms_norm
+
+    parameters = inspect.signature(liger_rms_norm).parameters
+    if not {"eps", "offset", "casting_mode", "in_place"}.issubset(parameters):
+        raise GuardError(f"Liger RMSNorm does not expose the required explicit arithmetic controls: {parameters}")
+
+    def liger(x, r, w):
+        r.add_(x)
+        y = liger_rms_norm(r, w, eps=EPSILON, offset=0.0, casting_mode="none", in_place=False)
+        if y.dtype != x.dtype:
+            raise ParityError(f"Liger RMSNorm returned {y.dtype}; expected {x.dtype}")
+        x.copy_(y)
+
+    source = Path(inspect.getfile(liger_rms_norm))
+    return liger, {
+        "status": "preflight_passed", "version": version, "triton_version": importlib.metadata.version("triton"),
+        "source": str(source), "source_sha256": sha256(source), "signature": str(parameters),
+    }
+
+
+def _check_optional_failure(error):
+    runtime_errors = (isinstance(item, RuntimeError) and not isinstance(item, GuardError)
+                      for item, _ in error_chain(error))
+    if blocking_cuda_error(error, "preflight") or (any(runtime_errors) and not optional_backend_error(error, "preflight")):
+        raise error
+
+
 def optional_arms(torch, native, requested, output, liger_version):
     arms, statuses = {}, {}
+    loaders = {
+        "torch_compile": functools.partial(_torch_compile_arm, torch, native, output),
+        "vllm_cuda": functools.partial(_vllm_arm, torch),
+        "liger_rms": functools.partial(_liger_arm, liger_version),
+    }
     for method in OPTIONAL:
         if method not in requested:
             statuses[method] = {"status": "not_requested"}
@@ -660,77 +771,9 @@ def optional_arms(torch, native, requested, output, liger_version):
             statuses[method] = {"status": "unsupported", "reason": reason}
             continue
         try:
-            if method == "torch_compile":
-                import torch._dynamo as dynamo
-                from torch._inductor.compile_fx import compile_fx
-
-                if dynamo.config.suppress_errors or os.environ.get("TORCHDYNAMO_DISABLE") == "1":
-                    raise GuardError("TorchDynamo is disabled or configured to suppress backend failures")
-                triton_version = importlib.metadata.version("triton")
-                limit = "recompile_limit" if hasattr(dynamo.config, "recompile_limit") else "cache_size_limit"
-                compiler_limit = max(getattr(dynamo.config, limit), 2 * len(SHAPES))
-                setattr(dynamo.config, limit, compiler_limit)
-                os.environ["TORCHINDUCTOR_CACHE_DIR"] = str(output / "inductor-cache")
-                calls = []
-
-                def build_inductor(graph, inputs):
-                    compiled = compile_fx(graph, inputs, config_patches={"triton.cudagraphs": False})
-                    calls.append(str(graph.graph))
-                    return compiled
-
-                compiled = torch.compile(native, backend=build_inductor, fullgraph=True, dynamic=False)
-                arms[method] = lambda x, r, w: compiled(x, r, w)
-                statuses[method] = {
-                    "status": "preflight_passed", "triton_version": triton_version, "inductor_graphs": calls,
-                    limit: compiler_limit, "nested_cudagraphs": False, "fullgraph": True,
-                    "graph_evidence": "capture and arithmetic parity only; executed-kernel trace unavailable",
-                }
-            elif method == "vllm_cuda":
-                version = importlib.metadata.version("vllm")
-                if version != VLLM_VERSION:
-                    raise GuardError(f"Expected installed vLLM {VLLM_VERSION}; found {version}")
-                from vllm import _custom_ops
-
-                if not torch._C._dispatch_has_kernel_for_dispatch_key("_C::fused_add_rms_norm", "CUDA"):
-                    raise GuardError("vLLM _C::fused_add_rms_norm has no registered CUDA kernel")
-                vllm_op = torch.ops._C.fused_add_rms_norm.default
-                arms[method] = lambda x, r, w: vllm_op(x, r, w, EPSILON)
-                statuses[method] = {
-                    "status": "preflight_passed", "version": version, "registration_source": _custom_ops.__file__,
-                    "registration_source_sha256": sha256(Path(_custom_ops.__file__)),
-                }
-            else:
-                import inspect
-
-                version = importlib.metadata.version("liger-kernel")
-                if version != liger_version:
-                    raise GuardError(f"Expected installed liger-kernel {liger_version}; found {version}")
-                from liger_kernel.transformers.functional import liger_rms_norm
-
-                parameters = inspect.signature(liger_rms_norm).parameters
-                if not {"eps", "offset", "casting_mode", "in_place"}.issubset(parameters):
-                    raise GuardError(f"Liger RMSNorm does not expose the required explicit arithmetic controls: {parameters}")
-
-                def liger(x, r, w):
-                    r.add_(x)
-                    y = liger_rms_norm(r, w, eps=EPSILON, offset=0.0, casting_mode="none", in_place=False)
-                    if y.dtype != x.dtype:
-                        raise ParityError(f"Liger RMSNorm returned {y.dtype}; expected {x.dtype}")
-                    x.copy_(y)
-
-                source = Path(inspect.getfile(liger_rms_norm))
-                arms[method] = liger
-                statuses[method] = {
-                    "status": "preflight_passed", "version": version, "triton_version": importlib.metadata.version("triton"),
-                    "source": str(source), "source_sha256": sha256(source), "signature": str(parameters),
-                }
+            arms[method], statuses[method] = loaders[method]()
         except (ImportError, OSError, AttributeError, RuntimeError, ValueError) as error:
-            if blocking_cuda_error(error, "preflight") or (
-                any(isinstance(item, RuntimeError) and not isinstance(item, GuardError) for item, _ in error_chain(error))
-                and not optional_backend_error(error, "preflight")
-            ):
-                raise
-            arms.pop(method, None)
+            _check_optional_failure(error)
             statuses[method] = {"status": "unsupported", "reason": f"{type(error).__name__}: {error}"}
     return arms, statuses
 
@@ -1004,6 +1047,36 @@ def profile_target(output, case_index, method, mode, target="rtx2070"):
             stream.synchronize()
 
 
+def _profile_capture(row, *, ncu, argv, stem, width, peak):
+    report = stem.with_suffix(".ncu-rep")
+    command(argv, output=stem, timeout=240)
+    if not report.is_file():
+        raise GuardError("Nsight Compute produced no .ncu-rep")
+    row.update(raw_report=report.name, report_sha256=sha256(report))
+    _, raw = command(
+        [ncu, "--import", report, "--csv", "--page", "raw",
+         "--print-units", "base", "--print-kernel-base", "demangled"],
+        output=stem.parent / (stem.name + "-metrics"), timeout=60,
+    )
+    if row["mode"] == "graph":
+        row.update(status="identity_unverified",
+                   reason="Graph-level metric export does not establish which CUDA kernel nodes executed")
+        return
+    expected = {
+        "custom_split": ("add_residual", "rms<false>"), "custom_fused": ("rms<true>",),
+        "candidate_shuffle": ("shuffle_rms",), "candidate_vector": (f"vector_rms<{width}>",),
+    }[row["method"]]
+    counters = parse_ncu(raw, len(expected), expected_kernel_names=expected)
+    row.update(status="counter_verified", fraction_of_spec_peak=counters["achieved_dram_gb_s"] / peak, **counters)
+
+
+def _profile_cases():
+    for index, (rows, width) in enumerate(SHAPES):
+        working_set = footprint(rows, width)
+        if working_set["exceeds_l2"]:
+            yield index, rows, width, working_set
+
+
 def run_profiles(output, target="rtx2070"):
     _, _, peak, _ = DEVICES[target]
     ncu = shutil.which("ncu")
@@ -1019,58 +1092,25 @@ def run_profiles(output, target="rtx2070"):
     config = ["--cache-control", "none", "--clock-control", "none", "--profile-from-start", "off"]
     replay_options = {mode: ["--replay-mode", replay] for mode, replay in PROFILER_REPLAY.items()}
     replay_options["graph"].extend(["--graph-profiling", "graph"])
-    for mode in MODES:
-        for index, (rows, width) in enumerate(SHAPES):
-            working_set = footprint(rows, width)
-            if not working_set["exceeds_l2"]:
-                continue
-            for method in CUSTOM:
-                stem = directory / f"{rows}x{width}-{method}-{mode}"
-                report = stem.with_suffix(".ncu-rep")
-                row = {"case": index, "mode": mode, "method": method, **working_set}
-                argv = [
-                    ncu, *config, *replay_options[mode], "--metrics", ",".join(METRICS), "--export", stem,
-                    *python_child("--_profile-target", str(index), method, mode, "--output", output, "--device", target),
-                ]
-                try:
-                    command(argv, output=stem, timeout=240)
-                    if not report.is_file():
-                        raise GuardError("Nsight Compute produced no .ncu-rep")
-                    row.update({"raw_report": report.name, "report_sha256": sha256(report)})
-                    _, raw = command(
-                        [ncu, "--import", report, "--csv", "--page", "raw",
-                         "--print-units", "base", "--print-kernel-base", "demangled"],
-                        output=directory / (stem.name + "-metrics"), timeout=60,
-                    )
-                    if mode == "graph":
-                        row.update({
-                            "status": "identity_unverified",
-                            "reason": "Graph-level metric export does not establish which CUDA kernel nodes executed",
-                        })
-                    else:
-                        expected = {
-                            "custom_split": ("add_residual", "rms<false>"),
-                            "custom_fused": ("rms<true>",),
-                            "candidate_shuffle": ("shuffle_rms",),
-                            "candidate_vector": (f"vector_rms<{width}>",),
-                        }[method]
-                        counters = parse_ncu(raw, len(expected), expected_kernel_names=expected)
-                        row.update({
-                            "status": "counter_verified", **counters,
-                            "fraction_of_spec_peak": counters["achieved_dram_gb_s"] / peak,
-                        })
-                except (GuardError, ValueError, OSError) as error:
-                    row.update({"status": "unavailable", "reason": str(error)})
-                    profile_rows.append(row)
-                    append_jsonl(directory / "counters.jsonl", [row])
-                    return {
-                        "status": "incomplete", "reason": "Stopped profiling after the first failed target",
-                        "version": version.strip(), "options": config, "replay_options": replay_options, "targets": profile_rows,
-                    }
-                profile_rows.append(row)
-                append_jsonl(directory / "counters.jsonl", [row])
+    results = {"version": version.strip(), "options": config, "replay_options": replay_options,
+               "targets": profile_rows}
+    for mode, (index, rows, width, working_set), method in product(MODES, _profile_cases(), CUSTOM):
+        stem = directory / f"{rows}x{width}-{method}-{mode}"
+        row = {"case": index, "mode": mode, "method": method, **working_set}
+        argv = [
+            ncu, *config, *replay_options[mode], "--metrics", ",".join(METRICS), "--export", stem,
+            *python_child("--_profile-target", str(index), method, mode, "--output", output, "--device", target),
+        ]
+        try:
+            _profile_capture(row, ncu=ncu, argv=argv, stem=stem, width=width, peak=peak)
+        except (GuardError, ValueError, OSError) as error:
+            row.update(status="unavailable", reason=str(error))
+        profile_rows.append(row)
+        append_jsonl(directory / "counters.jsonl", [row])
+        if row["status"] == "unavailable":
+            return {"status": "incomplete", "reason": "Stopped profiling after the first failed target", **results}
     status = "partial" if any(row["status"] == "identity_unverified" for row in profile_rows) else "completed"
-    return {"status": status, "version": version.strip(), "options": config, "replay_options": replay_options, "targets": profile_rows}
+    return {"status": status, **results}
 
 
 def run_live(output, requested, liger_version, profile, target="rtx2070"):
@@ -1128,7 +1168,7 @@ def run_live(output, requested, liger_version, profile, target="rtx2070"):
         raise
 
 
-def main(argv=None):
+def _parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--print-plan", action="store_true", help="print protocol JSON without importing Torch (default)")
@@ -1143,9 +1183,9 @@ def main(argv=None):
     parser.add_argument("--profile", action="store_true", help="also collect custom-arm Nsight Compute counters")
     args = parser.parse_args(argv)
     child = args._build_extension or args._profile_target
-    if (bool(args.output) != bool(args.run or child)):
+    if bool(args.output) != any((args.run, child)):
         parser.error("--run requires --output and --output requires --run")
-    if (args.optional_arm or args.profile or args.liger_version) and not args.run:
+    if any((args.optional_arm, args.profile, args.liger_version)) and not args.run:
         parser.error("optional arms and --profile require --run")
     if bool(args.liger_version) != ("liger_rms" in args.optional_arm):
         parser.error("--optional-arm liger_rms requires an exact --liger-version")
@@ -1153,37 +1193,47 @@ def main(argv=None):
         args.output = args.output.absolute()
     if args.run and args.output.exists():
         parser.error(f"refusing to reuse output directory that already exists: {args.output}")
+    return args
+
+
+def _run_worker(args):
+    invocation = json.loads((args.output / "invocation.json").read_text(encoding="utf-8"))
+    if invocation["plan"] != json.loads(json.dumps(plan(args.device))):
+        raise GuardError("Worker plan differs from the timing invocation")
+    if args._build_extension:
+        require_device(args.device)
+        build_child(args._build_extension, args.output)
+        return
+    case_index, method, mode = args._profile_target
+    index = int(case_index)
+    if method not in CUSTOM or mode not in MODES or not 0 <= index < len(SHAPES):
+        raise GuardError("Invalid profiler target")
+    if not footprint(*SHAPES[index])["exceeds_l2"]:
+        raise GuardError("Profiler target does not exceed 4 MiB L2")
+    profile_target(args.output, index, method, mode, args.device)
+
+
+def _result(args):
+    if args.check_runtime:
+        torch, device = require_device(args.device)
+        return {"status": "runtime metadata checked", "device": device, "toolchain": require_toolchain(torch)}
+    if not args.run:
+        return plan(args.device)
+    receipt = run_live(args.output, args.optional_arm, args.liger_version, args.profile, args.device)
+    return {
+        "status": receipt["status"], "receipt": str(args.output / "receipt.json"),
+        "roofline": receipt["roofline"]["status"], "framework_parity_exclusions": len(receipt["parity_exclusions"]),
+        "optional_arms": {arm: detail["status"] for arm, detail in receipt["arm_eligibility"].items()},
+    }
+
+
+def main(argv=None):
+    args = _parse_args(argv)
     try:
-        if child:
-            invocation = json.loads((args.output / "invocation.json").read_text(encoding="utf-8"))
-            if invocation["plan"] != json.loads(json.dumps(plan(args.device))):
-                raise GuardError("Worker plan differs from the timing invocation")
-            if args._build_extension:
-                require_device(args.device)
-                build_child(args._build_extension, args.output)
-            else:
-                case_index, method, mode = args._profile_target
-                index = int(case_index)
-                if method not in CUSTOM or mode not in MODES or not 0 <= index < len(SHAPES):
-                    raise GuardError("Invalid profiler target")
-                if not footprint(*SHAPES[index])["exceeds_l2"]:
-                    raise GuardError("Profiler target does not exceed 4 MiB L2")
-                profile_target(args.output, index, method, mode, args.device)
-            return 0
-        if args.check_runtime:
-            torch, device = require_device(args.device)
-            result = {"status": "runtime metadata checked", "device": device, "toolchain": require_toolchain(torch)}
-        elif args.run:
-            receipt = run_live(args.output, args.optional_arm, args.liger_version, args.profile, args.device)
-            result = {
-                "status": receipt["status"], "receipt": str(args.output / "receipt.json"),
-                "roofline": receipt["roofline"]["status"],
-                "framework_parity_exclusions": len(receipt["parity_exclusions"]),
-                "optional_arms": {arm: detail["status"] for arm, detail in receipt["arm_eligibility"].items()},
-            }
+        if args._build_extension or args._profile_target:
+            _run_worker(args)
         else:
-            result = plan(args.device)
-        print(json.dumps(result, indent=2, allow_nan=False))
+            print(json.dumps(_result(args), indent=2, allow_nan=False))
         return 0
     except GuardError as error:
         print(f"runtime gate: {error}", file=sys.stderr)
