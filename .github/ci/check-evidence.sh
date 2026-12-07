@@ -8,6 +8,7 @@ shasum -a 256 -c evidence/legacy-rtx2070-sha256.txt
 for capture in evidence/*-colab-2026-12-07; do
   (cd "$capture" && shasum -a 256 -c SHA256SUMS)
 done
+python -B -m bench.third_party.vllm_rmsnorm.check source
 python -B -m production.plot_roofline
 for pattern in '*showcase.py' test_windows_capture.py test_kernel_candidate.py; do
   python -B -m unittest discover -s tests -p "$pattern" -v

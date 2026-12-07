@@ -26,6 +26,8 @@ import tempfile
 import traceback
 
 ROOT = Path(__file__).resolve().parent
+VLLM_VENDOR = ROOT.parent / "bench/third_party/vllm_rmsnorm"
+VLLM_VENDOR_ARM = "vllm_vendored_sm75"
 PROTOCOL = "rtx2070-fp16-rmsnorm-roofline-v1"
 DEVICE_NAME, CAPABILITY = "NVIDIA GeForce RTX 2070", (7, 5)
 L2_BYTES, EVICTION_BYTES = 4 * 2**20, 16 * 2**20
@@ -39,7 +41,7 @@ SHAPES = tuple((r, w) for r in (1, 16, 128, 1024, 4096) for w in (4096, 8192))
 MODES = ("eager", "graph")
 PROFILER_REPLAY = {"eager": "application", "graph": "kernel"}
 CUSTOM = ("custom_split", "custom_fused", "candidate_shuffle", "candidate_vector")
-OPTIONAL = ("torch_compile", "vllm_cuda", "liger_rms")
+OPTIONAL = ("torch_compile", "vllm_cuda", VLLM_VENDOR_ARM, "liger_rms")
 BASELINES = (*CUSTOM, "torch_native")
 BUILD_NAMES = {"kernel.cu": "rmsnorm_roofline_baseline", "kernel_candidate.cu": "rmsnorm_roofline_candidate"}
 CUDA_FLAGS = ("-O3", "-gencode=arch=compute_75,code=sm_75", "-Xptxas=-v")
@@ -74,7 +76,14 @@ def sha256(path):
 
 
 def source_hashes():
-    return {name: sha256(ROOT / name) for name in (Path(__file__).name, *BUILD_NAMES)}
+    hashes = {name: sha256(ROOT / name) for name in (Path(__file__).name, *BUILD_NAMES)}
+    hashes.update({str(path.relative_to(ROOT.parent)): sha256(path) for path in vendor_sources()})
+    return hashes
+
+
+def vendor_sources():
+    yield from (VLLM_VENDOR / name for name in ("check.py", "binding.cpp", "UPSTREAM.sha256"))
+    yield from sorted(path for path in (VLLM_VENDOR / "upstream").rglob("*") if path.is_file())
 
 
 def footprint(rows, width):
@@ -116,6 +125,7 @@ def plan(target="rtx2070"):
                 "Graph capture and parity alone do not establish the kernels executed by Inductor."
             ),
             "vllm_cuda": f"Linux pinned vLLM {VLLM_VERSION} with a registered CUDA operator and parity gate.",
+            VLLM_VENDOR_ARM: "Vendored vLLM v0.20.1 direct CUDA operator, Linux Tesla T4 FP16 only.",
             "liger_rms": "Linux with an explicitly pinned installed Liger release, compatible Triton and parity gate.",
         },
         "reference": (
@@ -718,6 +728,21 @@ def _vllm_arm(torch):
     }
 
 
+def _vendored_vllm_arm(torch, output, toolchain):
+    spec = importlib.util.spec_from_file_location("vllm_rmsnorm_check", VLLM_VENDOR / "check.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    op, identity = module.build(torch, output / "vllm-vendored-build", toolchain)
+    report = module.smoke(torch, op, Case)
+    write_json(output / "vllm-vendored-parity.json", report)
+    if not report or not all(row["rounded_gate"] for row in report):
+        raise GuardError("Vendored vLLM failed rounded eager or graph parity; see vllm-vendored-parity.json")
+    return lambda x, r, w: op(x, r, w, EPSILON), {
+        "status": "preflight_passed", "source": "vendored CUDA", "identity": identity,
+        "reference": "rounded direct CUDA contract; Python-native gate recorded separately",
+    }
+
+
 def _liger_arm(liger_version):
     import inspect
 
@@ -751,14 +776,18 @@ def _check_optional_failure(error):
         raise error
 
 
-def optional_arms(torch, native, requested, output, liger_version):
+def optional_arms(torch, native, requested, output, liger_version, toolchain=None):
     arms, statuses = {}, {}
+    if VLLM_VENDOR_ARM in requested:
+        arms[VLLM_VENDOR_ARM], statuses[VLLM_VENDOR_ARM] = _vendored_vllm_arm(torch, output, toolchain)
     loaders = {
         "torch_compile": functools.partial(_torch_compile_arm, torch, native, output),
         "vllm_cuda": functools.partial(_vllm_arm, torch),
         "liger_rms": functools.partial(_liger_arm, liger_version),
     }
     for method in OPTIONAL:
+        if method in statuses:
+            continue
         if method not in requested:
             statuses[method] = {"status": "not_requested"}
             continue
@@ -1114,6 +1143,8 @@ def run_profiles(output, target="rtx2070"):
 
 
 def run_live(output, requested, liger_version, profile, target="rtx2070"):
+    if VLLM_VENDOR_ARM in requested and target != "t4":
+        raise GuardError("The vendored vLLM comparator requires Linux Tesla T4 FP16")
     output.mkdir()
     frozen = plan(target)
     write_json(output / "invocation.json", {
@@ -1141,7 +1172,7 @@ def run_live(output, requested, liger_version, profile, target="rtx2070"):
             x.copy_(y)
 
         arms["torch_native"] = native
-        external, eligibility = optional_arms(torch, native, requested, output, liger_version)
+        external, eligibility = optional_arms(torch, native, requested, output, liger_version, toolchain)
         arms.update(external)
         write_json(output / "arm-eligibility.json", eligibility)
         summary, exclusions = run_timings(torch, output, arms, eligibility)
