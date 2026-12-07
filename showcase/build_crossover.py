@@ -1,10 +1,12 @@
 """Render the supplied Windows FP32 RTX 2070 capture using only the stdlib."""
 
+from collections import defaultdict
 from hashlib import sha256
 import json
 import math
 from pathlib import Path
 from statistics import median
+from itertools import product
 
 ROOT = Path(__file__).resolve().parents[1]
 CAPTURE = ROOT / "evidence/rtx2070-fp32-crossover-2026-12-06"
@@ -38,44 +40,53 @@ def describe(values):
     return (median(ordered), *(ordered[math.ceil(q * n) - 1] for q in (0.90, 0.95)))
 
 
+def _capture_records(path, fingerprint, seed, kernel_sha, expected_cells):
+    raw = path.read_bytes()
+    if sha256(raw).hexdigest() != fingerprint:
+        raise ValueError(f"Capture fingerprint mismatch: {path.name}")
+    header, *records = (json.loads(line) for line in raw.splitlines())
+    if header != {
+        "device": "NVIDIA GeForce RTX 2070", "sm": [7, 5], "driver_api": 13000,
+        "kernel_sha256": kernel_sha, "dtype": "fp32", "seed": seed, "calls": 80, "pairs": 12,
+    }:
+        raise ValueError(f"Unexpected capture metadata: {path.name}")
+    keys = [((record["rows"], record["width"]), record["mode"]) for record in records]
+    if len(keys) != len(expected_cells) or set(keys) != expected_cells:
+        raise ValueError(f"Expected every shape in both modes: {path.name}")
+    return header["pairs"], zip(keys, records)
+
+
+def _checked_pairs(pairs, arms, count, path):
+    if len(pairs) != count:
+        raise ValueError(f"Expected complete timing pairs: {path.name}")
+    for i, pair in enumerate(pairs):
+        order = arms if i % 2 == 0 else arms[::-1]
+        if tuple(pair) != order or any(not math.isfinite(v) or v <= 0 for v in pair.values()):
+            raise ValueError(f"Invalid pair order or duration: {path.name}")
+    return pairs
+
+
+def _capture_cell(record, shape, mode, seed, arms, count, path):
+    baseline, candidate = arms
+    pairs = _checked_pairs(record["pairs"], arms, count, path)
+    ratios = [pair[baseline] / pair[candidate] for pair in pairs]
+    return {
+        "shape": shape, "mode": mode, "seed": seed, "n": len(pairs),
+        baseline: describe([pair[baseline] for pair in pairs]),
+        candidate: describe([pair[candidate] for pair in pairs]),
+        "ratio": median(ratios), "wins": sum(ratio > 1 for ratio in ratios), "pairs": pairs,
+        "gpu_difference": record["gpu_pair_max_abs"], "reference_difference": record["cpu_ref_max_abs"],
+    }
+
+
 def distributions(directory, fingerprints=FINGERPRINTS, shapes=SHAPES, prefix="run",
                   *, arms=ARMS, kernel_sha=KERNEL_SHA):
-    baseline, candidate = arms
-    expected_cells = {(shape, mode) for shape in shapes for mode in MODES}
+    expected_cells = set(product(shapes, MODES))
     cells = []
     for seed, fingerprint in fingerprints.items():
         path = directory / f"{prefix}-{seed}.jsonl"
-        raw = path.read_bytes()
-        if sha256(raw).hexdigest() != fingerprint:
-            raise ValueError(f"Capture fingerprint mismatch: {path.name}")
-        header, *records = (json.loads(line) for line in raw.splitlines())
-        if header != {
-            "device": "NVIDIA GeForce RTX 2070", "sm": [7, 5], "driver_api": 13000,
-            "kernel_sha256": kernel_sha, "dtype": "fp32", "seed": seed,
-            "calls": 80, "pairs": 12,
-        }:
-            raise ValueError(f"Unexpected capture metadata: {path.name}")
-        keys = [((record["rows"], record["width"]), record["mode"]) for record in records]
-        if len(keys) != len(expected_cells) or set(keys) != expected_cells:
-            raise ValueError(f"Expected every shape in both modes: {path.name}")
-        for (shape, mode), record in zip(keys, records):
-            pairs = record["pairs"]
-            if len(pairs) != header["pairs"]:
-                raise ValueError(f"Expected complete timing pairs: {path.name}")
-            for i, pair in enumerate(pairs):
-                order = arms if i % 2 == 0 else arms[::-1]
-                if tuple(pair) != order or any(not math.isfinite(v) or v <= 0 for v in pair.values()):
-                    raise ValueError(f"Invalid pair order or duration: {path.name}")
-            ratios = [pair[baseline] / pair[candidate] for pair in pairs]
-            cells.append({
-                "shape": shape, "mode": mode, "seed": seed, "n": len(pairs),
-                baseline: describe([pair[baseline] for pair in pairs]),
-                candidate: describe([pair[candidate] for pair in pairs]),
-                "ratio": median(ratios), "wins": sum(ratio > 1 for ratio in ratios),
-                "pairs": pairs,
-                "gpu_difference": record["gpu_pair_max_abs"],
-                "reference_difference": record["cpu_ref_max_abs"],
-            })
+        count, records = _capture_records(path, fingerprint, seed, kernel_sha, expected_cells)
+        cells.extend(_capture_cell(row, shape, mode, seed, arms, count, path) for (shape, mode), row in records)
     return cells
 
 
@@ -233,35 +244,50 @@ def render():
 """
 
 
+def _holdout_row(shape, mode, pairs):
+    selected = "split" if mode == "graph" and shape[0] < 32 else "fused"
+    ratios = {arm: [pair[arm] / pair[selected] for pair in pairs] for arm in ARMS}
+    return {
+        "shape": shape, "mode": mode, "selected": selected, "n": len(pairs),
+        "median_us": {arm: median(pair[arm] for pair in pairs) for arm in ARMS},
+        "ratios": {arm: median(ratios[arm]) for arm in ARMS},
+        "wins": {arm: sum(ratio > 1 for ratio in ratios[arm]) for arm in ARMS},
+    }, ratios
+
+
+def _holdout_rows(cells):
+    grouped = defaultdict(list)
+    for cell in cells:
+        grouped[cell["mode"], cell["shape"]].extend(cell["pairs"])
+    rows, pooled_graph = [], {arm: [] for arm in ARMS}
+    for mode, shape in product(MODES, HOLDOUT_SHAPES):
+        row, ratios = _holdout_row(shape, mode, grouped[mode, shape])
+        rows.append(row)
+        if mode == "graph":
+            for arm, values in ratios.items():
+                pooled_graph[arm].extend(values)
+    return rows, pooled_graph
+
+
+def _holdout_gate(rows, pooled_graph):
+    graph = [row for row in rows if row["mode"] == "graph"]
+    paired_medians = {arm: median(values) for arm, values in pooled_graph.items()}
+    worst = {arm: min(row["ratios"][arm] for row in graph) for arm in ARMS}
+    return {
+        "pooled_graph": paired_medians, "worst_graph": worst,
+        "passes": all(paired_medians[arm] > 1.02 and worst[arm] >= 1 / 1.03 for arm in ARMS),
+    }
+
+
 def holdout_results(directory):
     protocol = (directory / HOLDOUT_PROTOCOL).read_bytes()
     if sha256(protocol).hexdigest() != HOLDOUT_PROTOCOL_SHA:
         raise ValueError("Frozen holdout protocol fingerprint mismatch")
     cells = distributions(directory, HOLDOUT_FINGERPRINTS, HOLDOUT_SHAPES, "holdout")
-    rows = []
-    pooled_graph = {arm: [] for arm in ARMS}
-    for mode in MODES:
-        for shape in HOLDOUT_SHAPES:
-            group = [cell for cell in cells if (cell["shape"], cell["mode"]) == (shape, mode)]
-            pairs = [pair for cell in group for pair in cell["pairs"]]
-            selected = "split" if mode == "graph" and shape[0] < 32 else "fused"
-            ratios = {arm: [pair[arm] / pair[selected] for pair in pairs] for arm in ARMS}
-            if mode == "graph":
-                for arm, values in ratios.items():
-                    pooled_graph[arm].extend(values)
-            rows.append({
-                "shape": shape, "mode": mode, "selected": selected, "n": len(pairs),
-                "median_us": {arm: median(pair[arm] for pair in pairs) for arm in ARMS},
-                "ratios": {arm: median(ratios[arm]) for arm in ARMS},
-                "wins": {arm: sum(ratio > 1 for ratio in ratios[arm]) for arm in ARMS},
-            })
-    graph = [row for row in rows if row["mode"] == "graph"]
-    paired_medians = {arm: median(values) for arm, values in pooled_graph.items()}
-    worst = {arm: min(row["ratios"][arm] for row in graph) for arm in ARMS}
+    rows, pooled_graph = _holdout_rows(cells)
     return {
         "rows": rows, "pairs": sum(cell["n"] for cell in cells), "graph_pairs": len(pooled_graph["fused"]),
-        "pooled_graph": paired_medians, "worst_graph": worst,
-        "passes": all(paired_medians[arm] > 1.02 and worst[arm] >= 1 / 1.03 for arm in ARMS),
+        **_holdout_gate(rows, pooled_graph),
         "gpu_difference": max(cell["gpu_difference"] for cell in cells),
         "reference_difference": max(cell["reference_difference"] for cell in cells),
     }
@@ -286,6 +312,23 @@ Per-arm medians in µs/call. Ratios are medians of paired fixed-baseline ÷ sele
 </table></div>"""
 
 
+def _holdout_links():
+    checksums = [(HOLDOUT_PROTOCOL, HOLDOUT_PROTOCOL_SHA)] + [
+        (f"holdout-{seed}.jsonl", fingerprint) for seed, fingerprint in HOLDOUT_FINGERPRINTS.items()
+    ]
+    return "\n".join(
+        f'<li><a href="../evidence/{HOLDOUT.name}/{name}">{name}</a> <code>{fingerprint}</code></li>'
+        for name, fingerprint in checksums
+    )
+
+
+def _eager_win_count(rows):
+    eager = [row for row in rows if row["mode"] == "eager"]
+    eager_wins = sum(row["wins"]["split"] for row in eager)
+    eager_n = sum(row["n"] for row in eager)
+    return eager_wins, eager_n
+
+
 def render_holdout():
     results = holdout_results(HOLDOUT)
     calibration_pairs = sum(cell["n"] for cell in distributions(CAPTURE))
@@ -294,17 +337,9 @@ def render_holdout():
     loss = min(graph, key=lambda row: row["ratios"]["fused"])
     longer = (1 / loss["ratios"]["fused"] - 1) * 100
     pooled = results["pooled_graph"]
-    eager = [row for row in results["rows"] if row["mode"] == "eager"]
-    eager_wins = sum(row["wins"]["split"] for row in eager)
-    eager_n = sum(row["n"] for row in eager)
+    eager_wins, eager_n = _eager_win_count(results["rows"])
     shape_median = {arm: median(row["ratios"][arm] for row in graph) for arm in ARMS}
-    checksums = [(HOLDOUT_PROTOCOL, HOLDOUT_PROTOCOL_SHA)] + [
-        (f"holdout-{seed}.jsonl", fingerprint) for seed, fingerprint in HOLDOUT_FINGERPRINTS.items()
-    ]
-    links = "\n".join(
-        f'<li><a href="../evidence/{HOLDOUT.name}/{name}">{name}</a> <code>{fingerprint}</code></li>'
-        for name, fingerprint in checksums
-    )
+    links = _holdout_links()
     return f"""<!doctype html>
 <html lang="en">
 <meta charset="utf-8">

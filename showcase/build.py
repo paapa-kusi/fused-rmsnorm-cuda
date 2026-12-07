@@ -16,11 +16,7 @@ import app  # benchmark protocol and validation
 LABELS = ["rows", "width", "path", "samples", "median_us_per_call", "estimated_logical_bytes_per_call"]
 
 
-def benchmark_payload(report):
-    lines = iter(report.splitlines())
-    source = next(lines, "")
-    if source not in ("source=simulated", "source=supplied_cuda_event_csv"):
-        raise ValueError("Unrecognized benchmark report source")
+def _payload_metadata(lines):
     metadata = {}
     for line in lines:
         if line == ",".join(LABELS):
@@ -29,6 +25,15 @@ def benchmark_payload(report):
         if not separator or key in metadata:
             raise ValueError("Invalid report metadata")
         metadata[key] = value
+    return metadata
+
+
+def benchmark_payload(report):
+    lines = iter(report.splitlines())
+    source = next(lines, "")
+    if source not in ("source=simulated", "source=supplied_cuda_event_csv"):
+        raise ValueError("Unrecognized benchmark report source")
+    metadata = _payload_metadata(lines)
     data = {}
     for shape in csv.DictReader(StringIO(",".join(LABELS) + "\n" + "\n".join(lines))):
         rows, width = int(shape["rows"]), int(shape["width"])
@@ -37,7 +42,7 @@ def benchmark_payload(report):
         latency = float(shape["median_us_per_call"])
         traffic = int(shape["estimated_logical_bytes_per_call"])
         shape_paths = data.setdefault(f"{rows}x{width}", {})
-        if min(rows,width,count,traffic) <= 0 or path not in ("fused","unfused") or path in shape_paths or not math.isfinite(latency) or latency <= 0:
+        if min(rows,width,count,traffic) <= 0 or path not in ("fused","unfused") or path in shape_paths or not 0 < latency < math.inf:
             raise ValueError("Malformed benchmark row")
         shape_paths[path] = {"median": latency, "logicalBytes": traffic, "samples": count}
     if not data or any(set(paths) != {"fused","unfused"} for paths in data.values()):
@@ -46,16 +51,17 @@ def benchmark_payload(report):
 
 
 
-def measured_payload(directory):
-    manifest = json.loads((directory / "capture.json").read_text())
-    if manifest["same_host_sequential_processes"] != 3 or manifest["parity"] != "passed":
-        raise ValueError("Measured showcase requires three completed captures and parity")
+def _verify_manifest_files(directory, manifest):
     for path_name in ("build-run.cmd", "parity-stderr.txt"):
         if sha256((directory / path_name).read_bytes()).hexdigest() != manifest["sha256"][path_name]:
             raise ValueError(f"Evidence fingerprint mismatch: {path_name}")
     for path_name in ("src/rmsnorm.cu", "src/reference.hpp"):
         if sha256((REPO / path_name).read_bytes()).hexdigest() != manifest["source_sha256"][path_name]:
             raise ValueError(f"Captured source no longer matches checkout: {path_name}")
+
+
+
+def _measured_runs(directory, manifest):
     runs = []
     for i in range(1, 4):
         timings, metadata = directory / f"timings-{i}.csv", directory / f"metadata-{i}.txt"
@@ -65,9 +71,10 @@ def measured_payload(directory):
         if run[1]["device"] != manifest["gpu"] or run[1]["sm"] != manifest["compute_capability"].replace(".", "") or run[1]["toolkit"] != manifest["nvcc"]:
             raise ValueError(f"Reported hardware does not match capture manifest: {i}")
         runs.append(run)
-    pair_ab = app.compare_runs(runs[0], runs[1])
-    pair_bc = app.compare_runs(runs[1], runs[2])
-    app.compare_runs(runs[0], runs[2])  # validate pairwise non-duplication
+    return runs
+
+
+def _measured_shapes(pair_ab, pair_bc):
     shapes, capture_details, ratios = {}, {}, []
     for a, b in zip(pair_ab["shapes"], pair_bc["shapes"]):
         rows, width = a["rows"], a["width"]
@@ -85,6 +92,19 @@ def measured_payload(directory):
             for path, bytes_per_element in (("unfused", 28), ("fused", 24))
         }
         capture_details[shape_key] = table
+    return shapes, capture_details, ratios
+
+
+def measured_payload(directory):
+    manifest = json.loads((directory / "capture.json").read_text())
+    if manifest["same_host_sequential_processes"] != 3 or manifest["parity"] != "passed":
+        raise ValueError("Measured showcase requires three completed captures and parity")
+    _verify_manifest_files(directory, manifest)
+    runs = _measured_runs(directory, manifest)
+    pair_ab = app.compare_runs(runs[0], runs[1])
+    pair_bc = app.compare_runs(runs[1], runs[2])
+    app.compare_runs(runs[0], runs[2])  # validate pairwise non-duplication
+    shapes, capture_details, ratios = _measured_shapes(pair_ab, pair_bc)
     return {
         "source": "measured_local_rtx2070",
         "metadata": pair_ab["metadata"],

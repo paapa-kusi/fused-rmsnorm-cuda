@@ -12,7 +12,7 @@ The installable operator exposes functional residual add plus RMSNorm through `f
 1. Compile and test the installed wheel on a physical GPU. Require forward and gradient parity, graph replay readback and gradient determinism on the documented shapes.
 2. Resolve the comparator and BF16 release gate in [PR #11](https://github.com/paapa-kusi/fused-rmsnorm-cuda/pull/11). This is separate from functional FP32/FP64 training support.
 3. Profile the backward reduction against same-input PyTorch. Measure one real small model with the same weights and settings before making a model-throughput claim.
-4. Continue splitting benchmark and exhibit hotspots under the same archived evidence gate. The repository-wide CC target remains open. [Competitive assessment](docs/competitive.md)
+The evidence CI job enforces Radon CC ≤10 in active Python source, including the operator, benchmark, exhibit generators and Pages staging. Historical captures remain immutable. [Competitive assessment](docs/competitive.md)
 
 ## Hardware blockers
 
