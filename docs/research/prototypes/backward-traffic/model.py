@@ -92,7 +92,8 @@ def receipt_stats(root):
 def print_model(m, n, label):
     print(f"\n{label}: M={m} N={n}  (cold-cache model, {BUDGET:.0%} of 300 GB/s)")
     rows = [("lower bound", lower_bound(m, n), None), ("current wheel", *current_wheel(m, n)),
-            ("pytorch eager", *pytorch_eager(m, n)), (f"fused P={L4_SMS}", *fused(m, n, L4_SMS))]
+            ("pytorch eager", *pytorch_eager(m, n)), (f"fused P={L4_SMS}", *fused(m, n, L4_SMS)),
+            (f"fused P={2 * L4_SMS}", *fused(m, n, 2 * L4_SMS))]
     for name, nbytes, launches in rows:
         print(f"  {name:16s} {nbytes:>14,d} B  {model_us(nbytes):9.2f} us  launches={launches}")
     return dict((name, nbytes) for name, nbytes, _ in rows)
@@ -107,9 +108,10 @@ def main():
     print(f"  measured custom p50 / current-wheel model time = {custom_p50 / model_us(current):.2f}x")
     print(f"  model ranks custom faster (fewer bytes, equal launches): {current < eager}; "
           f"measured custom faster: {custom_p50 < pytorch_p50}")
-    saving = current - model[f"fused P={L4_SMS}"]
-    print(f"  fused saving at P={L4_SMS}: {saving:,d} B = {model_us(saving):.2f} us model (+1 launch)")
-    big = print_model(65536, 4096, "DRAM-bound shape (no backward receipt exists)")
+    for programs in (L4_SMS, 2 * L4_SMS):
+        saving = current - model[f"fused P={programs}"]
+        print(f"  fused saving at P={programs}: {saving:,d} B = {model_us(saving):.2f} us model (+1 launch)")
+    big = print_model(65536, 4096, "Large shape (no backward receipt exists)")
     print(f"  modeled traffic ratio current/fused = {big['current wheel'] / big[f'fused P={L4_SMS}']:.3f}x "
           f"(limit M->inf: {(7 + 2 / CURRENT_ROWS_PER_TILE) / 5:.4f}x)")
 
