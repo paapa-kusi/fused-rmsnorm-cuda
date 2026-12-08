@@ -13,3 +13,5 @@ The existing comparator draft remains open. This round uses archived evidence, l
 ## Peer defenses
 
 Pending author results. Each defense must use a different provider, independently execute the decisive check where possible, and record objections and a verdict.
+
+- Fusion crossover author result `3e059dca637907b9afab91fdb53efc6fb40de1bc`. Claude Sonnet 5.5 independently parsed the raw RTX archive and verified the T4 and L4 transfer counterexamples. Initial verdict was changes requested on scope and wording, with all checked arithmetic reproduced. The synthesis clarifies retrospective feature selection, measurement differences, the omitted T4 eager loss and the absence of a shape where the policy choice differs. It also explicitly recomputed the count across both modes as 100 process/shape/mode cells. [Falsify the CUDA fusion-crossover finding](t3-thread://v2/f063e254-81ca-447d-a5bc-967c0f5354b8/thread:delegated-task:command%3Amcp%3A56bc469d-8c52-497d-9fdc-64f4812bb8d1%3Adelegate-task%3A3abecec6-6f21-49dc-b914-f22996cc8c96)
