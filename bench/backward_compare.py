@@ -318,10 +318,18 @@ def write_json(path, data):
     path.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
 
+def require_fused_path(torch, inputs, upstream, shape):
+    with torch.no_grad():
+        _, total, _ = torch.ops.rmsnorm_training.forward(*inputs, EPSILON)
+        if not torch.ops.rmsnorm_training.backward_fused_eligible(total, inputs[-1], *upstream):
+            raise RuntimeError(f"custom_fused would fall back at {shape}; refusing measurement")
+
+
 def run_shape(torch, args, ops, device, shape):
     folder = args.output / f"{shape[0]}x{shape[1]}"
     folder.mkdir()
     inputs, upstream = make_tensors(torch, shape, device)
+    require_fused_path(torch, inputs, upstream, shape)
     if args.profile == "direct":
         steps, parity = prepare_direct(torch, inputs, upstream, ops[args.arm], shape, args.arm)
     else:
