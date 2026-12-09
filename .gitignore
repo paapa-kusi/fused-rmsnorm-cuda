@@ -2,8 +2,6 @@ __pycache__/
 *.pyc
 .venv/
 build/
-.env
-.env.*
 .DS_Store
 *.ncu-rep
 
@@ -17,3 +15,15 @@ node_modules/
 # Local Python build metadata
 *.egg-info/
 dist/
+
+# Local credentials and private inputs
+.env
+.env.*
+*.key
+*.pem
+access_token
+access_token.*
+kaggle.json
+credentials.json
+private-data/
+private_data/
