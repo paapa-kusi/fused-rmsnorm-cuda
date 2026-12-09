@@ -32,10 +32,35 @@ const cases = [
 // Ignore antialiasing and fail when over 0.1% of the viewport's pixels change.
 const allowedPixelRatio = 0.001;
 const errors = [];
+const additionalPages = ['explorer', 'brand/index'];
+
+async function auditPage(page, label) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  if (overflow > 1) errors.push(`${label}: ${overflow}px document overflow`);
+  // axe can use the document's loaded styles without fetching them again under CSP.
+  await page.evaluate(axeSource);
+  const violations = await page.evaluate(async () => (await window.axe.run({ preload: false })).violations);
+  for (const { id, nodes } of violations) {
+    errors.push(`${label}: axe ${id}: ${nodes.map(node => node.target.join(' ')).join(', ')}`);
+  }
+  const blocked = await page.evaluate(() => window.blockedDirectives);
+  if (blocked.length) errors.push(`${label}: CSP blocked ${blocked.join(', ')}`);
+}
 
 async function capture(context, base, [name, , anchor, captureNumber], label, audit) {
   const page = await context.newPage();
   page.on('pageerror', error => errors.push(`${label}: ${error.message}`));
+  if (audit) {
+    page.on('console', message => {
+      if (message.type() === 'error') errors.push(`${label}: ${message.text()}`);
+    });
+    await page.addInitScript(() => {
+      window.blockedDirectives = [];
+      document.addEventListener('securitypolicyviolation', event => {
+        window.blockedDirectives.push(event.effectiveDirective);
+      });
+    });
+  }
   try {
     await page.goto(pathToFileURL(path.join(base, 'showcase', `${name}.html`)).href);
     await page.locator('main').waitFor();
@@ -53,16 +78,7 @@ async function capture(context, base, [name, , anchor, captureNumber], label, au
     }
     await page.evaluate(() => document.fonts.ready);
     const screenshot = await captureScreenshot(page, `${label} (${audit ? 'current' : 'reference'})`);
-    if (audit) {
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-      if (overflow > 1) errors.push(`${label}: ${overflow}px document overflow`);
-      // Inject the pinned test tool through Playwright without disabling page CSP.
-      await page.evaluate(axeSource);
-      const violations = await page.evaluate(async () => (await window.axe.run()).violations);
-      for (const { id, nodes } of violations) {
-        errors.push(`${label}: axe ${id}: ${nodes.map(node => node.target.join(' ')).join(', ')}`);
-      }
-    }
+    if (audit) await auditPage(page, label);
     return screenshot;
   } finally {
     await page.close();
@@ -109,13 +125,16 @@ try {
           const actual = await capture(context, root, entry, label, true);
           await compare(expected, actual, label);
         }
+        for (const name of additionalPages) {
+          await capture(context, root, [name], `${name}-${width}x${height}-${colorScheme}`, true);
+        }
       } finally {
         await context.close();
       }
     }
   }
   if (errors.length) throw new Error(errors.join('\n'));
-  console.log(`Chromium ${browser.version()}: ${cases.length * sizes.length * modes.length} screenshot comparisons and axe scans passed.`);
+  console.log(`Chromium ${browser.version()}: ${cases.length * sizes.length * modes.length} screenshot comparisons and ${(cases.length + additionalPages.length) * sizes.length * modes.length} axe scans passed.`);
 } finally {
   await browser.close();
 }

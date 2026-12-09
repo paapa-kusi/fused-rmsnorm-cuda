@@ -5,6 +5,10 @@ updates:
     schedule:
       interval: monthly
   - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+  - package-ecosystem: npm
     directory: /.github/ci
     schedule:
       interval: monthly

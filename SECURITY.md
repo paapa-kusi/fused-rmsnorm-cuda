@@ -19,14 +19,14 @@ deployed content were checked separately from the staged candidate.
 | 2 | Ignore credentials and private inputs | FIXED | [Ignore rules](.gitignore) cover environment files, private-data directories, key files, and common token filenames. Verify with `git check-ignore .env example.key access_token kaggle.json private-data/sample`. |
 | 3 | History, secret scanning and push protection | PASS | Redacted Gitleaks log and reachable-blob scans found zero matches across fetched public and local refs. GitHub reported secret scanning and push protection enabled and zero alerts. |
 | 4 | Database row-level security | N/A | The application has no database. The local swarm board has a single operator and no tenant data. |
-| 5 | Validate external inputs | FIXED | [CLI](app.py) caps capture and sidecar bytes before parsing. The [Windows reader](windows/summarize.py) checks protocol, expected rows and duplicates. Evidence and parity checks also run before generating the explorer. |
+| 5 | Validate external inputs | FIXED | [CLI](app.py) caps capture and sidecar bytes before parsing. The [Windows reader](windows/summarize.py) bounds both inputs, rejects duplicates and nonfinite statistics, and hashes the bytes it parses. Evidence and parity checks also run before generating the explorer. |
 | 6 | API route authentication | N/A | The Pages site has no backend API routes. |
 | 7 | Per-user ownership | N/A | No application accounts or per-user records exist. |
 | 8 | Account rate limits | N/A | The project has no signup, login or password reset. |
 | 9 | AI endpoint rate limits | N/A | The shipped application has no AI endpoint or API client. |
 | 10 | Spending controls | N/A | The shipped application has no provider billing path. Colab experiments use operator-approved session caps. Account-wide billing settings are outside this audit. |
 | 11 | Parameterized SQL | PASS | The product has no SQL. The local swarm board uses fixed statements with bound parameters for task, note and lease values. |
-| 12 | XSS | PASS | [Explorer](showcase/explorer.js) inserts dynamic labels as text and allowlists query values. The generator checks escaped evidence rendering. Staged browser scans preserve CSP. |
+| 12 | XSS | PASS | [Explorer](showcase/explorer.js) inserts dynamic labels as text and allowlists query values. The generator checks escaped evidence rendering. Staged browser scans preserve CSP, check browser errors, and include the explorer and brand pages. Axe uses the loaded styles without network preloads. |
 | 13 | CORS | N/A | Pages serves static content and the browser app calls no cross-origin APIs. |
 | 14 | HTTPS and HSTS | FIXED | Staging rejects HTTP resource URLs. GitHub reported HTTPS enforcement enabled. A live HEAD response carried HSTS with max-age 31556952. |
 | 15 | Cookie attributes | N/A | The site sets no application cookies. The inspected Pages response had no Set-Cookie. |
@@ -37,14 +37,14 @@ deployed content were checked separately from the staged candidate.
 | 20 | Private storage buckets | N/A | No storage buckets are provisioned by the project. The designated Pages artifact is public. |
 | 21 | Webhook verification | N/A | The repository ships no webhook receiver. |
 | 22 | Safe user-facing errors | FIXED | Capture CLI paths now surface concise read and decode errors. [CLI tests](tests/test_workflow.py) and [Windows tests](tests/test_windows_capture.py) assert controlled failures. |
-| 23 | Privacy in logs and evidence | FIXED | A current research note dropped an internal machine label. Current docs, evidence and the two tracked trace archives were checked for common identifiers. The notebook had no saved outputs. Historical content remains in Git. |
-| 24 | Dependency vulnerabilities | FIXED | Both npm lockfile audits were clean. pip-audit reported advisories on Torch 2.5.1 and zero on 2.13.0 or the audited CI tool set. [CI pin](.github/ci/requirements-torch.txt) and [package floor](pyproject.toml) now use 2.13.0. |
-| 25 | Dependency names and pins | PASS | Both npm locks resolved in npm audit. The pinned Python CI tools resolved in pip-audit. Official Torch CPU wheel URLs for Linux x86-64 and CI Python 3.10 and 3.12 responded. The public package declares a compatibility floor and a major-version ceiling. The installed-wheel check at the new floor runs in CI. |
+| 23 | Privacy in logs and evidence | FIXED | Current research and handoff notes dropped internal environment labels. Current docs, evidence and the two tracked trace archives were checked for common identifiers. Both tracked notebooks had zero saved outputs. Historical content remains in Git. |
+| 24 | Dependency vulnerabilities | FIXED | Both npm lockfile audits were clean. pip-audit found advisories in the old Torch, setuptools and wheel pins. The CPU dependency lock now uses Torch 2.13.0 and setuptools 84.2.1. The build uses setuptools 84.2.1 and drops its separate wheel dependency. The audit queried the base Torch version for the CPU wheel and reported zero advisories across the locked runtime versions. |
+| 25 | Dependency names and pins | PASS | Both npm locks resolved in npm audit. The pinned Python CI tools resolved in pip-audit. CI on Linux x86-64 CPython 3.12 uses an exact official CPU wheel and a hash-locked dependency set. Other Python CI tools are direct pins. The public package allows a Torch version range. Archived comparator runs retain their original Torch pins. |
 | 26 | Prompt injection | N/A | The application sends no scraped documents or user input to an LLM. |
 | 27 | Agent hygiene | PASS | Redacted scans covered the security worktree and local board data. No GPU session was started during this pass. Earlier hardware provenance is recorded with the corresponding captures. |
 | 28 | Tools, skills and Action pins | FIXED | Both workflows pin every `uses:` reference to a full commit. The audit inventory below records the tools and sources used. |
 | 29 | Browser policy and response headers | FIXED | [Staging](.github/ci/stage_pages.py) emits CSP and `no-referrer` metadata on each page, with hashed inline styles and no `unsafe-inline`. Live HSTS is provider-managed. |
-| 30 | Defensive review and regressions | PASS | The tests exercise malformed capture input, staged resource validation, and tensor shape, dtype, device and layout guards. The native backward tests in the merged GPU evidence also cover odd shapes and noncontiguous inputs. The product has no checkpoint loader. |
+| 30 | Defensive review and regressions | PASS | Independent review challenged all 30 controls. CPU tests check malformed capture input, staged resource validation and public forward tensor guards. Prior GPU evidence covers native odd shapes and noncontiguous inputs. This pass did not rerun CUDA or audit internal dispatcher calls as a public interface. The package has no checkpoint loader. |
 
 ### Audit inventory and limits
 
