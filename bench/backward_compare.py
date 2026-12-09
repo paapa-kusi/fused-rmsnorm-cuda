@@ -9,6 +9,7 @@ On the approved GPU, run both shapes into a new output directory:
 
 import argparse
 import csv
+import ctypes
 from datetime import datetime, timezone
 import hashlib
 from functools import partial
@@ -170,6 +171,13 @@ def compare(torch, actual, expected, labels, atol, rtol, *, large_gamma=False):
     return errors
 
 
+def gradient_digest(byte_tensor):
+    cpu_bytes = byte_tensor.cpu()
+    # Keep the contiguous uint8 tensor alive while hashlib reads its host buffer.
+    buffer = (ctypes.c_ubyte * cpu_bytes.numel()).from_address(cpu_bytes.data_ptr())
+    return hashlib.sha256(buffer).hexdigest()
+
+
 def check_gradients(torch, step, reference, shape, *, bitwise=False):
     gradients = step()
     errors = compare(torch, gradients, reference, ("dx", "dr", "dgamma"), 1e-4, 1e-4,
@@ -181,7 +189,7 @@ def check_gradients(torch, step, reference, shape, *, bitwise=False):
             for name, value, original in zip(("dx", "dr", "dgamma"), repeated, initial, strict=True):
                 if not torch.equal(value.contiguous().view(torch.uint8), original):
                     raise AssertionError(f"custom_fused {name} varied between repeated calls")
-        digests = {name: hashlib.sha256(value.cpu().numpy()).hexdigest()
+        digests = {name: gradient_digest(value)
                    for name, value in zip(("dx", "dr", "dgamma"), initial, strict=True)}
         return {"gradient_max_abs": errors, "bitwise_evaluations": REPEATS, "gradient_sha256": digests}
     return {"gradient_max_abs": errors, "bitwise_evaluations": None}

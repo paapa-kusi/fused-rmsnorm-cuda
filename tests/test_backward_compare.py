@@ -77,14 +77,15 @@ class BackwardCompareTest(unittest.TestCase):
         op = torch.ops.rmsnorm_training.backward.default
         ops = dict.fromkeys(bench.CUSTOM, op)
         with patch.object(bench, "liger_outputs", side_effect=ImportError("fixture")), \
-                patch.object(torch.cuda, "synchronize"):
+                patch.object(torch.cuda, "synchronize"), \
+                patch.object(torch.Tensor, "numpy", side_effect=RuntimeError("Numpy is not available")):
             steps, parity = bench.prepare_autograd(
                 torch, inputs, upstream, ops, shape, include_liger=True,
             )
         self.assertEqual(set(steps), set(bench.ARMS) - {"liger_eager"})
         self.assertIn("fixture", parity["liger_eager"]["reason"])
         self.assertEqual(parity["custom_fused"]["bitwise_evaluations"], bench.REPEATS)
-        expected = (hashlib.sha256(tensor.detach().view(torch.uint8).numpy()).hexdigest()
+        expected = (hashlib.sha256(bytes(tensor.detach().view(torch.uint8).flatten().tolist())).hexdigest()
                     for tensor in steps["custom_fused"]())
         self.assertEqual(parity["custom_fused"]["gradient_sha256"], dict(zip(("dx", "dr", "dgamma"), expected)))
         self.assertEqual(set(parity["custom_fused"]["gradient_max_abs"]), {"dx", "dr", "dgamma"})
