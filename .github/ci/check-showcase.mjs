@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -13,8 +13,8 @@ if (!referenceRoot || !output) {
   throw new Error('Usage: node .github/ci/check-showcase.mjs REFERENCE_ROOT DIFF_DIRECTORY');
 }
 
-const root = fileURLToPath(new URL('../..', import.meta.url));
-const axe = fileURLToPath(import.meta.resolve('axe-core/axe.min.js'));
+const root = process.env.RMSNORM_PAGES_ROOT || fileURLToPath(new URL('../..', import.meta.url));
+const axeSource = await readFile(new URL(import.meta.resolve('axe-core/axe.min.js')), 'utf8');
 const sizes = [[390, 844], [768, 1024], [1440, 900]];
 const modes = ['light', 'dark'];
 const cases = [
@@ -56,7 +56,8 @@ async function capture(context, base, [name, , anchor, captureNumber], label, au
     if (audit) {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       if (overflow > 1) errors.push(`${label}: ${overflow}px document overflow`);
-      await page.addScriptTag({ path: axe });
+      // Inject the pinned test tool through Playwright without disabling page CSP.
+      await page.evaluate(axeSource);
       const violations = await page.evaluate(async () => (await window.axe.run()).violations);
       for (const { id, nodes } of violations) {
         errors.push(`${label}: axe ${id}: ${nodes.map(node => node.target.join(' ')).join(', ')}`);
