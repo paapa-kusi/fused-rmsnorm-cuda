@@ -327,7 +327,9 @@ class FusedBackwardCudaTest(unittest.TestCase):
     def setUpClass(cls):
         if not torch.version.cuda or not torch.cuda.is_available():
             raise unittest.SkipTest("PyTorch has no physical NVIDIA CUDA device")
-        build = tempfile.TemporaryDirectory(prefix="rmsnorm-fused-backward-test-")
+        # Windows keeps the loaded extension mapped until this process exits.
+        build = tempfile.TemporaryDirectory(prefix="rmsnorm-fused-backward-test-",
+                                            ignore_cleanup_errors=sys.platform == "win32")
         cls.addClassCleanup(build.cleanup)
         training.load_cuda_training(build.name)
 
