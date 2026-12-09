@@ -63,7 +63,7 @@ rows,width,path,samples,median_us_per_call,estimated_logical_bytes_per_call
 
 ## Usage
 
-Open the [simulation](showcase/index.html), [archived measurements](showcase/measured.html), or [fusion crossover](showcase/fusion-crossover.html) directly from disk with their adjacent assets. The published exhibit is served separately through [GitHub Pages](https://paapa-kusi.github.io/fused-rmsnorm-cuda/).
+Open the [benchmark explorer](showcase/explorer.html) for the Tesla T4 comparison and its receipts. The [simulation](showcase/index.html), [archived measurements](showcase/measured.html), and [fusion crossover](showcase/fusion-crossover.html) exhibits also run directly from disk with their adjacent assets. The published exhibit is served separately through [GitHub Pages](https://paapa-kusi.github.io/fused-rmsnorm-cuda/).
 
 ## Headline comparison with vLLM
 

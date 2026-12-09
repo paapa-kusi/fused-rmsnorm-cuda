@@ -42,6 +42,15 @@ class StagePagesTest(unittest.TestCase):
         stage_pages.main()
         self.assertTrue((self.destination / "index.html").is_file())
         self.assertTrue((self.destination / "showcase/dispatch-holdout.html").is_file())
+        self.assertTrue((self.destination / "brand/index.html").is_file())
+        self.assertTrue((self.destination / "showcase/brand/index.html").is_file())
+        self.assertTrue(
+            (
+                self.destination
+                / "showcase/brand-assets/fonts/instrument-sans-var.subset.woff2"
+            ).is_file()
+        )
+        self.assertTrue((self.destination / "showcase/brand-motion.js").is_file())
 
     def test_existing_destination_is_refused_without_copy_or_cleanup(self) -> None:
         self.destination.mkdir()
