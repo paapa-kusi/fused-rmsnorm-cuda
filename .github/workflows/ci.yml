@@ -52,7 +52,7 @@ jobs:
         run: |
           c++ -std=c++17 -Wall -Wextra -Werror tests/cpu_smoke.cpp -o build/cpu-smoke
           build/cpu-smoke
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cpu-coverage-${{ matrix.python }}
           path: build/coverage.xml
@@ -124,7 +124,7 @@ jobs:
           git archive "$(cat .github/ci/visual-reference.txt)" showcase | tar -x -C "$reference"
           python3 -B .github/ci/stage_pages.py build/pages
           RMSNORM_PAGES_ROOT="$PWD/build/pages" node .github/ci/check-showcase.mjs "$reference" build/visual
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ failure() }}
         with:
           name: showcase-visual-diffs
