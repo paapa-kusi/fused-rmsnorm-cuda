@@ -333,7 +333,7 @@ def run_shape(torch, args, ops, device, shape):
         if args.arm not in steps:
             raise RuntimeError(f"{args.arm}: {parity[args.arm]['reason']}")
         profile_step(torch, steps[args.arm])
-    elif not args.parity_only:
+    elif args.execution_mode != "parity_only":
         with (folder / "timings.csv").open("x", newline="", encoding="utf-8") as stream:
             summary = time_steps(torch, steps, shape, stream)
         write_json(folder / "summary.json", summary)
@@ -356,9 +356,8 @@ def run(args):
     args.output.mkdir()
     build = args.build_dir or args.output / "build"
     build.mkdir(exist_ok=args.build_dir is not None)
-    mode = "parity_only" if args.parity_only else "eager_retained_autograd"
     capture = {
-        "status": "in_progress", "protocol": plan(), "mode": args.profile or mode,
+        "status": "in_progress", "protocol": plan(), "mode": args.profile or args.execution_mode,
         "profile_arm": args.arm, "shapes": [args.shape] if args.shape else SHAPES,
         "software_and_device": device_metadata(torch, args, Path(training.__file__)),
     }
@@ -395,7 +394,9 @@ def parse_args(argv):
     parser.add_argument("--build-dir", type=Path, help="reuse a local extension build directory")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--profile", choices=("autograd", "direct"), help="mark one warmed backward call with NVTX")
-    mode.add_argument("--parity-only", action="store_true", help="recompute both output gradients in a fresh process")
+    mode.add_argument("--parity-only", dest="execution_mode", action="store_const",
+                      const="parity_only", default="eager_retained_autograd",
+                      help="recompute backward gradients in a fresh process")
     parser.add_argument("--arm", choices=ARMS)
     parser.add_argument("--shape", choices=[f"{rows}x{width}" for rows, width in SHAPES])
     args = parser.parse_args(argv)
