@@ -1,6 +1,8 @@
 """Stage the static exhibit plus its explicitly allowlisted raw evidence."""
 
 import argparse
+import subprocess
+import sys
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from posixpath import normpath
@@ -9,7 +11,22 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 SHOWCASE_FILES = (
+    "brand-assets/favicon.svg",
+    "brand-assets/fonts/OFL-InstrumentSans.txt",
+    "brand-assets/fonts/OFL-JetBrainsMono.txt",
+    "brand-assets/fonts/instrument-sans-var.subset.woff2",
+    "brand-assets/fonts/jetbrains-mono-var.subset.woff2",
+    "brand-assets/lockup.svg",
+    "brand-assets/mark-mono.svg",
+    "brand-assets/mark.svg",
+    "brand-motion.css",
+    "brand-motion.js",
+    "brand.css",
+    "brand/index.html",
     "dispatch-holdout.html",
+    "explorer.html",
+    "explorer.css",
+    "explorer.js",
     "fusion-crossover.html",
     "index.html",
     "lab.js",
@@ -18,6 +35,18 @@ SHOWCASE_FILES = (
     "warp-intervention.html",
 )
 EVIDENCE_FILES = {
+    "tesla-t4-colab-2026-12-06": (
+        "backward-timings.csv",
+        "decoder-timings.csv",
+        "ncu/4096x8192-candidate_shuffle-eager-counters.csv",
+        "ncu/4096x8192-candidate_vector-eager-counters.csv",
+        "ncu/4096x8192-custom_fused-eager-counters.csv",
+        "parity-exclusions.jsonl",
+        "parity.jsonl",
+        "receipt.json",
+        "summary.csv",
+        "timings.csv",
+    ),
     "rtx2070-2026-12-03": (
         "capture.json",
         "timings-1.csv",
@@ -56,7 +85,10 @@ class LinkCollector(HTMLParser):
 
 
 def _collect_files() -> dict[str, Path]:
-    files = {"index.html": ROOT / ".github/ci/pages-index.html"}
+    files = {
+        "index.html": ROOT / ".github/ci/pages-index.html",
+        "brand/index.html": ROOT / ".github/ci/brand-index.html",
+    }
     for name in SHOWCASE_FILES:
         path = f"showcase/{name}"
         files[path] = ROOT / path
@@ -103,6 +135,12 @@ def main() -> None:
     destination = parser.parse_args().destination
     files = _collect_files()
     _validate_files(files, parser)
+    check = subprocess.run(
+        [sys.executable, "-B", ROOT / "showcase/build_explorer.py", "--check"],
+        check=False,
+    )
+    if check.returncode:
+        parser.error("benchmark explorer generation check failed")
     _copy_files(destination, files)
 
 
