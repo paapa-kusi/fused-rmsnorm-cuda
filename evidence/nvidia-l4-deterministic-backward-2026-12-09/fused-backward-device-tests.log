@@ -1,0 +1,13 @@
+test_candidate_launches_the_fused_kernel_without_legacy_kernels (test_training.FusedBackwardCudaTest.test_candidate_launches_the_fused_kernel_without_legacy_kernels) ... USDT:2026-12-09 01:37:26 682:682 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-09 01:37:26 682:682 SyncActivityProfilerHandler.cpp:46] profiler_stop
+ok
+test_candidate_runs_on_current_stream_and_replays_in_a_graph (test_training.FusedBackwardCudaTest.test_candidate_runs_on_current_stream_and_replays_in_a_graph) ... ok
+test_eligible_candidate_matches_legacy_and_fp64_oracle (test_training.FusedBackwardCudaTest.test_eligible_candidate_matches_legacy_and_fp64_oracle) ... ok
+test_ineligible_inputs_run_the_unchanged_legacy_kernels (test_training.FusedBackwardCudaTest.test_ineligible_inputs_run_the_unchanged_legacy_kernels) ... ok
+test_noncontiguous_dy_is_copied_and_stays_eligible (test_training.FusedBackwardCudaTest.test_noncontiguous_dy_is_copied_and_stays_eligible) ... ok
+test_repeated_calls_return_identical_bits (test_training.FusedBackwardCudaTest.test_repeated_calls_return_identical_bits) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 50.165s
+
+OK
