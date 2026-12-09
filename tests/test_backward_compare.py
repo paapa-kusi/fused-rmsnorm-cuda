@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import io
 import json
 import subprocess
@@ -83,6 +84,9 @@ class BackwardCompareTest(unittest.TestCase):
         self.assertEqual(set(steps), set(bench.ARMS) - {"liger_eager"})
         self.assertIn("fixture", parity["liger_eager"]["reason"])
         self.assertEqual(parity["custom_fused"]["bitwise_evaluations"], bench.REPEATS)
+        expected = (hashlib.sha256(tensor.detach().view(torch.uint8).numpy()).hexdigest()
+                    for tensor in steps["custom_fused"]())
+        self.assertEqual(parity["custom_fused"]["gradient_sha256"], dict(zip(("dx", "dr", "dgamma"), expected)))
         self.assertEqual(set(parity["custom_fused"]["gradient_max_abs"]), {"dx", "dr", "dgamma"})
 
     def test_bitwise_gate_rejects_changed_zero_sign(self):

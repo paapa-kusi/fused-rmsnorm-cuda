@@ -181,7 +181,10 @@ def check_gradients(torch, step, reference, shape, *, bitwise=False):
             for name, value, original in zip(("dx", "dr", "dgamma"), repeated, initial, strict=True):
                 if not torch.equal(value.contiguous().view(torch.uint8), original):
                     raise AssertionError(f"custom_fused {name} varied between repeated calls")
-    return {"gradient_max_abs": errors, "bitwise_evaluations": REPEATS if bitwise else None}
+        digests = {name: hashlib.sha256(value.cpu().numpy()).hexdigest()
+                   for name, value in zip(("dx", "dr", "dgamma"), initial, strict=True)}
+        return {"gradient_max_abs": errors, "bitwise_evaluations": REPEATS, "gradient_sha256": digests}
+    return {"gradient_max_abs": errors, "bitwise_evaluations": None}
 
 
 def add_liger(torch, steps, parity, inputs, upstream, outputs, reference, shape):
@@ -330,7 +333,7 @@ def run_shape(torch, args, ops, device, shape):
         if args.arm not in steps:
             raise RuntimeError(f"{args.arm}: {parity[args.arm]['reason']}")
         profile_step(torch, steps[args.arm])
-    else:
+    elif not args.parity_only:
         with (folder / "timings.csv").open("x", newline="", encoding="utf-8") as stream:
             summary = time_steps(torch, steps, shape, stream)
         write_json(folder / "summary.json", summary)
@@ -351,10 +354,11 @@ def run(args):
     import fused_rmsnorm_cuda as training
 
     args.output.mkdir()
-    build = args.output / "build"
-    build.mkdir()
+    build = args.build_dir or args.output / "build"
+    build.mkdir(exist_ok=args.build_dir is not None)
+    mode = "parity_only" if args.parity_only else "eager_retained_autograd"
     capture = {
-        "status": "in_progress", "protocol": plan(), "mode": args.profile or "eager_retained_autograd",
+        "status": "in_progress", "protocol": plan(), "mode": args.profile or mode,
         "profile_arm": args.arm, "shapes": [args.shape] if args.shape else SHAPES,
         "software_and_device": device_metadata(torch, args, Path(training.__file__)),
     }
@@ -388,7 +392,10 @@ def parse_args(argv):
     parser.add_argument("--device", choices=DEVICES)
     parser.add_argument("--cuda-index", type=int, default=0)
     parser.add_argument("--output", type=Path, help="new capture directory")
-    parser.add_argument("--profile", choices=("autograd", "direct"), help="mark one warmed backward call with NVTX")
+    parser.add_argument("--build-dir", type=Path, help="reuse a local extension build directory")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--profile", choices=("autograd", "direct"), help="mark one warmed backward call with NVTX")
+    mode.add_argument("--parity-only", action="store_true", help="recompute both output gradients in a fresh process")
     parser.add_argument("--arm", choices=ARMS)
     parser.add_argument("--shape", choices=[f"{rows}x{width}" for rows, width in SHAPES])
     args = parser.parse_args(argv)
