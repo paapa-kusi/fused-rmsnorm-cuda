@@ -1,5 +1,6 @@
 """Functional residual add and RMSNorm with first-order PyTorch autograd."""
 
+import enum
 import hashlib
 import math
 import os
@@ -17,6 +18,25 @@ _TRAINING = torch.library.Library("rmsnorm_training", "DEF")
 _TRAINING.define("forward(Tensor x, Tensor residual, Tensor weight, float epsilon) -> (Tensor, Tensor, Tensor)")
 _TRAINING.define("backward(Tensor residual, Tensor inverse, Tensor weight, Tensor? dy, Tensor? dr_out)"
                  " -> (Tensor, Tensor, Tensor)")
+# Benchmark-only candidate: same contract as backward, never used by autograd before measured acceptance.
+_TRAINING.define("backward_fused(Tensor residual, Tensor inverse, Tensor weight, Tensor? dy, Tensor? dr_out)"
+                 " -> (Tensor, Tensor, Tensor)")
+_TRAINING.define("backward_fused_eligible(Tensor residual, Tensor weight, Tensor? dy, Tensor? dr_out) -> bool")
+
+
+class BackwardKernel(enum.Enum):
+    """Benchmark-only selector between the default backward op and the fused candidate.
+
+    CUDA backward_fused runs the fused kernel only where backward_fused_eligible is true and
+    otherwise calls the unchanged legacy kernels. CPU always runs the reference.
+    """
+
+    LEGACY = "backward"
+    FUSED_CANDIDATE = "backward_fused"
+
+    @property
+    def op(self):
+        return getattr(torch.ops.rmsnorm_training, self.value)
 
 
 def _validate_layout(x, residual, weight):
@@ -62,6 +82,8 @@ def _cpu_backward(residual, inverse, weight, dy, dr_out):
 
 _TRAINING.impl("forward", _cpu_forward, "CPU")
 _TRAINING.impl("backward", _cpu_backward, "CPU")
+_TRAINING.impl("backward_fused", _cpu_backward, "CPU")
+_TRAINING.impl("backward_fused_eligible", lambda *_: False, "CPU")
 
 
 @torch.library.register_fake("rmsnorm_training::forward")
@@ -71,6 +93,7 @@ def _fake_forward(x, residual, weight, epsilon):
 
 
 @torch.library.register_fake("rmsnorm_training::backward")
+@torch.library.register_fake("rmsnorm_training::backward_fused")
 def _fake_backward(residual, inverse, weight, dy, dr_out):
     return torch.empty_like(residual), torch.empty_like(residual), torch.empty_like(weight)
 
