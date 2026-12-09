@@ -5,6 +5,7 @@ import hashlib
 import itertools
 import json
 import math
+import sys
 from pathlib import Path
 from statistics import median
 
@@ -88,4 +89,9 @@ def summarize(directory):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("evidence", type=Path)
-    print(json.dumps(summarize(parser.parse_args().evidence), indent=2))
+    try:
+        result = summarize(parser.parse_args().evidence)
+    except (OSError, ValueError, KeyError, TypeError, csv.Error):
+        print("error: could not read a complete Windows FP16 capture", file=sys.stderr)
+        raise SystemExit(1) from None
+    print(json.dumps(result, indent=2))

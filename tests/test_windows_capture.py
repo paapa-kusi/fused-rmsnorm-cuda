@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -8,6 +10,15 @@ CAP = Path(__file__).resolve().parents[1] / "evidence/rtx2070-win-fp16-2026-12-0
 
 
 class WindowsCapture(unittest.TestCase):
+    def test_cli_rejects_missing_capture_without_local_paths(self):
+        with TemporaryDirectory() as folder:
+            result = subprocess.run(
+                [sys.executable, "-m", "windows.summarize", folder], capture_output=True, text=True,
+            )
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(result.stderr, "error: could not read a complete Windows FP16 capture\n")
+
     def test_summary_reproducible(self):
         saved = json.loads((CAP / "summary.json").read_text())
         self.assertEqual(summarize(CAP), saved)
