@@ -1,1 +1,1 @@
-GPU-a23884fd-bb3f-df2b-dee6-d2c61852be6a, NVIDIA L4, 580.82.07, 210, 6251, 69, P0
+<gpu-uuid>, NVIDIA L4, 580.82.07, 210, 6251, 69, P0

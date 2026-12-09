@@ -24,7 +24,7 @@ Nsight Compute measured DRAM read and write bytes and active kernel duration wit
 | 16384×4096 | Original | 3 | 2,157,553,792 | 7977.280 | 270.46 | 90.15% |
 | 16384×4096 | Fused | 2 | 1,491,090,304 | 5542.304 | 269.04 | 89.68% |
 
-At 16384×4096 the profiled fused path transferred 30.9% fewer DRAM bytes at similar throughput. The raw counter exports include zero DRAM write bytes for some launches, which are kept as reported.
+At 16384×4096 the profiled fused path transferred 30.9% fewer DRAM bytes at similar throughput. Telemetry exports redact the device UUID. The raw counter exports include zero DRAM write bytes for some launches, which are kept as reported.
 
 ## Vendored vLLM forward comparison
 

@@ -23,8 +23,8 @@ b325d76f84bb2220f584736ff4c21cd25251fad44b0bcb41c88f004bab627de4  ./selected-tor
 10e0a94833073e448703e7ba4217b968205f7921c8e4bdae1deda3026b7aa46f  ./vllm-vendored-sm89/inputs.jsonl
 fd9a7f058afc8537768972c756d863de7fa76581c3be345d995074d50317154d  ./vllm-vendored-sm89/invocation.json
 e9ce63f0193daf6134be95b225b723c472ba9b4047c4d551c16d94ba3625d736  ./vllm-vendored-sm89/module.json
-b53122333096a0c6c920e268ae494bb081b7c62d1d2edc876761c551f0332862  ./vllm-vendored-sm89/nvidia-smi-after.stdout.txt
-47dbd40a3ae9fe1f62b7ed658b6a542102cfaf9c005cd1e981007bc548c7a8c8  ./vllm-vendored-sm89/nvidia-smi-before.stdout.txt
+0f12eecdc37a31aa06895228a7dc0b0f32b3812bfbbd303cd4f98adb1acdac6e  ./vllm-vendored-sm89/nvidia-smi-after.stdout.txt
+7398610a0f6a192296bad1c719d70e77a05ae748c197b4ec794b7639e0d8515a  ./vllm-vendored-sm89/nvidia-smi-before.stdout.txt
 44bdf74572bc0ea81d22d0abfea34d215689f5a718ebeb0bb94a1b30fbf6a82b  ./vllm-vendored-sm89/parity.jsonl
 8ea60a11864a5622d5223178c1d752b9ef7dffd7f3ff9aa3e92f1b3f7b879212  ./vllm-vendored-sm89/receipt.json
 69d16d22b2b37e15eff2bc0650ae94642c87c40512b15273a33cc80d9661abaf  ./vllm-vendored-sm89/runtime.json
