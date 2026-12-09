@@ -12,6 +12,7 @@ from string import Template
 HERE = Path(__file__).resolve().parent
 CAPTURE = HERE.parent / "evidence/tesla-t4-colab-2026-12-06"
 OUTPUT = HERE / "explorer.html"
+LANDING = HERE.parent / ".github/ci/pages-index.html"
 CANDIDATE = "candidate_vector"
 BASELINE = "torch_native"
 
@@ -115,8 +116,7 @@ def build_payload():
     }
 
 
-def render():
-    payload = build_payload()
+def render(payload):
     shapes = dict.fromkeys(row["shape"] for row in payload["comparisons"])
     options = "\n".join(
         f'<option value="{escape(shape)}"{" selected" if shape == "4096×8192" else ""}>'
@@ -130,16 +130,34 @@ def render():
     )
 
 
+def render_landing(payload):
+    cell, = (row for row in payload["comparisons"]
+             if (row["shape"], row["mode"]) == ("4096×8192", "eager"))
+    baseline, packed = (arm[0] for arm in cell["latency"])
+    profile, = (row for row in payload["nsight"] if row["method"] == CANDIDATE)
+    template = Template((HERE / "proof.template.html").read_text(encoding="utf-8"))
+    return template.substitute(
+        ratio=f'{cell["ratio"]:.3f}',
+        device=escape(payload["device"]),
+        rounds=escape(payload["conditions"]["Timed rounds"]),
+        baseline=f"{baseline:.3f}",
+        packed=f"{packed:.3f}",
+        baseline_text=f"{baseline:,.3f}",
+        packed_text=f"{packed:,.3f}",
+        peak=f'{profile["nominal_peak_percent"]:.2f}',
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="check the generated HTML is current")
     args = parser.parse_args()
-    html = render()
-    if args.check:
-        if OUTPUT.read_text(encoding="utf-8") != html:
-            parser.error("explorer.html is stale. Run python3 -B showcase/build_explorer.py")
-    else:
-        OUTPUT.write_text(html, encoding="utf-8")
+    payload = build_payload()
+    for path, html in ((OUTPUT, render(payload)), (LANDING, render_landing(payload))):
+        if not args.check:
+            path.write_text(html, encoding="utf-8")
+        elif path.read_text(encoding="utf-8") != html:
+            parser.error(f"{path.name} is stale. Run python3 -B showcase/build_explorer.py")
 
 
 if __name__ == "__main__":

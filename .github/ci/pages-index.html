@@ -3,12 +3,43 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="refresh" content="0; url=showcase/explorer.html">
-  <title>RMSNorm benchmark explorer</title>
+  <title>Fused RMSNorm CUDA</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #151513; color: #f1efe8; }
+    body { margin: 0; }
+    main { max-width: 42rem; margin: auto; padding: clamp(1rem, 5vw, 4rem) 1rem; }
+    h1 { font-size: clamp(1.7rem, 5vw, 3rem); margin: 0; }
+    p, figcaption { line-height: 1.55; }
+    .result { color: #62efa0; font-weight: 750; font-size: clamp(3.4rem, 12vw, 6rem); line-height: 1; margin: 1.7rem 0 .45rem; }
+    .conditions, figcaption { color: #ccc8ba; }
+    figure { margin: 1.7rem 0; padding: 1rem; border: 1px solid #555349; }
+    figure p { margin: .8rem 0 .15rem; }
+    meter { display: block; width: 100%; height: 1.1rem; accent-color: #62efa0; }
+    nav { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; }
+    a { color: #8fe8f7; padding: .55rem 0; }
+  </style>
 </head>
 <body>
   <main>
-    <a href="showcase/explorer.html">Open the RMSNorm benchmark explorer</a>
+    <h1>Fused RMSNorm CUDA</h1>
+    <p class="result">1.894×</p>
+    <p>Median paired speedup over PyTorch eager for residual add + RMSNorm.</p>
+    <p class="conditions">Tesla T4 · FP16 · 4096 × 8192 · 120 matched rounds</p>
+    <figure>
+      <figcaption>Median latency per call. Lower is faster.</figcaption>
+      <p><label for="baseline">PyTorch eager · 2,226.176 µs</label></p>
+      <meter id="baseline" min="0" max="2226.176" value="2226.176"></meter>
+      <p><label for="packed">Packed CUDA · 1,175.616 µs</label></p>
+      <meter id="packed" min="0" max="2226.176" value="1175.616"></meter>
+    </figure>
+    <p>PyTorch timed the add, RMSNorm and output copy. Both paths passed checks on the residual and normalized output.</p>
+    <p>The packed kernel reached 84.06% of nominal DRAM bandwidth in a separate Nsight Compute capture. The SmolLM2 training speedup is unverified.</p>
+    <nav aria-label="Benchmark evidence">
+      <a href="https://github.com/paapa-kusi/fused-rmsnorm-cuda/blob/ee4f69db30e2bf97784a35f4ced455717d9b5451/evidence/tesla-t4-colab-2026-12-06/README.md">Benchmark method</a>
+      <a href="evidence/tesla-t4-colab-2026-12-06/timings.csv">Raw timings</a>
+      <a href="evidence/tesla-t4-colab-2026-12-06/ncu/4096x8192-candidate_vector-eager-counters.csv">Profiler counters</a>
+      <a href="showcase/explorer.html">Explore comparisons</a>
+    </nav>
   </main>
 </body>
 </html>

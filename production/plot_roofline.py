@@ -28,14 +28,18 @@ def load_timings():
     return stats, samples
 
 
+def paired_speedup(samples, case, mode):
+    return median(samples[case, mode, "torch_native", str(i)] /
+                  samples[case, mode, "candidate_vector", str(i)] for i in range(120))
+
+
 def table_rows(stats, samples):
     for case, shape in ((0, "1×4096"), (9, "4096×8192")):
         for mode in ("eager", "graph"):
             native, packed = ("torch_native", "candidate_vector")
             groups = [stats[case, mode, arm] for arm in (native, packed)]
             times = " | ".join(f'{r["p50_us"]:,.3f} / {r["p95_us"]:,.3f}' for r in groups)
-            pairs = [samples[case, mode, native, str(i)] / samples[case, mode, packed, str(i)] for i in range(120)]
-            yield f"| {shape} | {mode.capitalize()} | {times} | {median(pairs):.3f}× |"
+            yield f"| {shape} | {mode.capitalize()} | {times} | {paired_speedup(samples, case, mode):.3f}× |"
 
 
 def bandwidth():
@@ -83,13 +87,6 @@ def archived_capture(folder, file, shape, count):
     p50, _, p95 = describe(times)
     return p50, p95
 
-
-def decoder_gain():
-    pairs = defaultdict(dict)
-    with (DATA / "decoder-timings.csv").open(newline="") as stream:
-        for row in csv.DictReader(stream):
-            pairs[row["round"]][row["arm"]] = float(row["event_us"])
-    return 100 * (median(p["pytorch_eager"] / p["custom_vector"] for p in pairs.values()) - 1)
 
 def _repeat_events(path):
     groups, rounds = defaultdict(list), defaultdict(dict)
@@ -149,20 +146,25 @@ def main():
     parser.add_argument("--svg", type=Path)
     args = parser.parse_args()
     report = (ROOT / "README.md").read_text()
+    archive = (DATA / "README.md").read_text()
     stats, samples = load_timings()
     if any(group["samples"] != 120 for group in stats.values()):
         raise ValueError("T4 capture must contain 120 paired rounds per group")
     rows = list(table_rows(stats, samples))
-    if any(row not in report for row in rows):
-        raise ValueError("README latency rows do not match raw T4 events")
+    if any(row not in archive for row in rows):
+        raise ValueError("T4 evidence table does not match raw timing events")
     points = list(bandwidth())
-    (_, original, bytes_before), _, (_, packed, bytes_after) = points
-    expected = (f"**{packed:.1f} GB/s ({packed/3.2:.1f}% of nominal peak)**",
-                f"{original:.1f} GB/s ({original/3.2:.1f}%)",
-                f"{100*(1-bytes_after/bytes_before):.1f}% fewer measured DRAM bytes",
-                f"gained {decoder_gain():.1f}%", "120 paired rounds", *archived_tokens())
+    (_, _, bytes_before), _, (_, packed, bytes_after) = points
+    headline_arms = (("PyTorch eager", "torch_native"), ("Packed CUDA", "candidate_vector"))
+    p50_p95_rows = [
+        f"| {name} | {stats[9, 'eager', arm]['p50_us']:,.3f} µs | {stats[9, 'eager', arm]['p95_us']:,.3f} µs |"
+        for name, arm in headline_arms
+    ]
+    expected = (f"**{paired_speedup(samples, 9, 'eager'):.3f}× over PyTorch eager**",
+                *p50_p95_rows, f"{packed/320:.2%} of nominal T4 DRAM peak",
+                f"{100*(1-bytes_after/bytes_before):.1f}%")
     if any(value not in report for value in expected):
-        raise ValueError("README metrics do not match archived evidence")
+        raise ValueError("README headline does not match archived evidence")
     print(*rows, sep="\n")
     for label, value, _ in points:
         print(f"{label}: {value:.2f} GB/s ({value/3.2:.2f}%)")
