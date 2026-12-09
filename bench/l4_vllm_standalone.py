@@ -300,32 +300,33 @@ def _run_selected_timings(torch, output, arms, eligibility, runner, cases):
     return runner.summarize(all_records), exclusions
 
 
+def _standalone_parity_cases(parity_path):
+    if not parity_path.is_file():
+        return set()
+    records = (json.loads(line) for line in parity_path.read_text(encoding="utf-8").splitlines() if line.strip())
+    return {row["case"] for row in records if row["method"] == ARM_NAME}
+
+
 def _record_standalone_shape_eligibility(output, eligibility, exclusions, cases):
-    parity_rows = []
-    parity_path = output / "parity.jsonl"
-    if parity_path.is_file():
-        parity_rows = [json.loads(line) for line in parity_path.read_text(encoding="utf-8").splitlines() if line.strip()]
-    eligible_cases = {row["case"] for row in parity_rows if row["method"] == ARM_NAME}
-    excluded_by_case = {row["case"]: row for row in exclusions if row["method"] == ARM_NAME}
-    shape_rows = []
-    for index in cases:
-        if index in excluded_by_case:
-            shape_rows.append(excluded_by_case[index])
-        elif index in eligible_cases:
-            rows, width = SHAPES[index]
-            shape_rows.append({"case": index, "rows": rows, "width": width, "method": ARM_NAME, "status": "eligible_in_both_modes"})
-    eligibility[ARM_NAME]["shape_eligibility"] = shape_rows
+    passed = _standalone_parity_cases(output / "parity.jsonl")
+    excluded = {row["case"]: row for row in exclusions if row["method"] == ARM_NAME}
+    observations = {
+        index: {"case": index, "rows": SHAPES[index][0], "width": SHAPES[index][1],
+                "method": ARM_NAME, "status": "eligible_in_both_modes"} for index in passed
+    }
+    observations.update(excluded)
+    shape_rows = [observations[index] for index in cases if index in observations]
+    arm = eligibility[ARM_NAME]
+    arm["shape_eligibility"] = shape_rows
     if shape_rows:
         (output / "arm-shape-eligibility.jsonl").write_text(
             "".join(json.dumps(row, allow_nan=False) + "\n" for row in shape_rows),
             encoding="utf-8",
         )
-    if eligible_cases and not excluded_by_case:
-        eligibility[ARM_NAME]["status"] = "evaluated"
-    elif eligible_cases:
-        eligibility[ARM_NAME]["status"] = "partially_evaluated"
+    if passed:
+        arm["status"] = "partially_evaluated" if excluded else "evaluated"
     else:
-        eligibility[ARM_NAME]["status"] = "excluded_all_shapes"
+        arm["status"] = "excluded_all_shapes"
 
 
 def _build_origin_label(method):
