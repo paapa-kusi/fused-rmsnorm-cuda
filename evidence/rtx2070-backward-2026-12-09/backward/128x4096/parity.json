@@ -1,0 +1,49 @@
+{
+  "pytorch_eager": {
+    "status": "reference"
+  },
+  "custom_original": {
+    "status": "passed",
+    "forward_max_abs": {
+      "y": 9.5367431640625e-07,
+      "total": 0.0
+    },
+    "gradient_max_abs": {
+      "dx": 9.5367431640625e-07,
+      "dr": 9.5367431640625e-07,
+      "dgamma": 7.62939453125e-06
+    },
+    "bitwise_evaluations": null
+  },
+  "custom_fused": {
+    "status": "passed",
+    "forward_max_abs": {
+      "y": 9.5367431640625e-07,
+      "total": 0.0
+    },
+    "gradient_max_abs": {
+      "dx": 9.5367431640625e-07,
+      "dr": 9.5367431640625e-07,
+      "dgamma": 1.1444091796875e-05
+    },
+    "bitwise_evaluations": 10,
+    "gradient_sha256": {
+      "dx": "c24a346ce24e388ef3271cc25bfc2d8a24cea8fac8cf7bae28ee550d790ca438",
+      "dr": "c24a346ce24e388ef3271cc25bfc2d8a24cea8fac8cf7bae28ee550d790ca438",
+      "dgamma": "dc5545279f60d692b3cd5b581c0b0ad433cfe99102ff81287581b1e13d8d9e4e"
+    }
+  },
+  "liger_eager": {
+    "status": "passed",
+    "gradient_max_abs": {
+      "dx": 9.5367431640625e-07,
+      "dr": 9.5367431640625e-07,
+      "dgamma": 5.7220458984375e-06
+    },
+    "bitwise_evaluations": null,
+    "forward_max_abs": {
+      "y": 9.5367431640625e-07,
+      "total": 0.0
+    }
+  }
+}
