@@ -1,0 +1,1 @@
+{"torch": "2.14.1+cu130", "cuda": "13.0", "gpu": "NVIDIA L4", "capability": [8, 9]}

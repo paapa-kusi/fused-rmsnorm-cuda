@@ -235,6 +235,203 @@ class TrainingTest(unittest.TestCase):
             torch.testing.assert_close(a, e, rtol=0, atol=0)
 
 
+def backward_inputs(rows, width, dtype=torch.float32 if torch else None, device="cpu", seed=0x6267):
+    """Saved forward state plus upstream gradients for direct backward-op calls (synthetic fixture)."""
+    generator = torch.Generator().manual_seed(seed)
+
+    def sample(*shape):
+        return torch.randn(shape, generator=generator, dtype=torch.float64).to(device=device, dtype=dtype)
+
+    x, residual, weight = sample(rows, width), sample(rows, width), sample(width)
+    _, summed, inverse = torch.ops.rmsnorm_training.forward(x, residual, weight, 1e-5)
+    return summed, inverse, weight, sample(rows, width), sample(rows, width)
+
+
+def float64_backward(residual, inverse, weight, dy, dr_out):
+    """FP64 oracle with the CPU reference formula on the tensors' own device."""
+    as64 = (None if t is None else t.double() for t in (residual, inverse, weight, dy, dr_out))
+    return public_op._cpu_backward(*as64)
+
+
+@unittest.skipIf(torch is None, "PyTorch is unavailable")
+class FusedBackwardCandidateTest(unittest.TestCase):
+    """Contract of the benchmark-only fused backward candidate that runs without a GPU."""
+
+    def test_candidate_op_has_the_legacy_signature(self):
+        legacy = torch.ops.rmsnorm_training.backward.default._schema
+        candidate = torch.ops.rmsnorm_training.backward_fused.default._schema
+        self.assertEqual([(a.name, str(a.type)) for a in candidate.arguments],
+                         [(a.name, str(a.type)) for a in legacy.arguments])
+        self.assertEqual([str(r.type) for r in candidate.returns], [str(r.type) for r in legacy.returns])
+
+    def test_selector_names_both_ops_and_defaults_to_legacy(self):
+        kernels = public_op.BackwardKernel
+        self.assertIs(kernels.LEGACY.op, torch.ops.rmsnorm_training.backward)
+        self.assertIs(kernels.FUSED_CANDIDATE.op, torch.ops.rmsnorm_training.backward_fused)
+        self.assertNotIn("BackwardKernel", public_op.__all__)
+
+    def test_cpu_candidate_matches_legacy_bitwise_for_optional_gradients(self):
+        for dtype in (torch.float32, torch.float64):
+            residual, inverse, weight, dy, dr_out = backward_inputs(9, 12, dtype)
+            for grads in ((dy, dr_out), (dy, None), (None, dr_out), (None, None)):
+                with self.subTest(dtype=dtype, dy=grads[0] is not None, dr_out=grads[1] is not None):
+                    legacy = torch.ops.rmsnorm_training.backward(residual, inverse, weight, *grads)
+                    candidate = torch.ops.rmsnorm_training.backward_fused(residual, inverse, weight, *grads)
+                    for a, e in zip(candidate, legacy, strict=True):
+                        torch.testing.assert_close(a, e, rtol=0, atol=0)
+                    self.assertNotEqual(candidate[0].data_ptr(), candidate[1].data_ptr())
+
+    def test_cpu_candidate_is_never_reported_eligible(self):
+        residual, _, weight, dy, dr_out = backward_inputs(4, 8)
+        self.assertFalse(torch.ops.rmsnorm_training.backward_fused_eligible(residual, weight, dy, dr_out))
+
+    def test_fake_candidate_preserves_tensor_metadata(self):
+        from torch._subclasses.fake_tensor import FakeTensor, FakeTensorMode
+
+        with FakeTensorMode():
+            residual = torch.empty((3, 8), dtype=torch.float32)
+            inverse = torch.empty((3, 1), dtype=torch.float32)
+            weight = torch.empty(8, dtype=torch.float32)
+            outputs = torch.ops.rmsnorm_training.backward_fused(residual, inverse, weight, residual, None)
+        for actual, original in zip(outputs, (residual, residual, weight), strict=True):
+            self.assertIsInstance(actual, FakeTensor)
+            self.assertEqual((actual.shape, actual.dtype), (original.shape, original.dtype))
+
+    def test_autograd_still_dispatches_only_the_legacy_backward(self):
+        from torch.utils._python_dispatch import TorchDispatchMode
+
+        class Recorder(TorchDispatchMode):
+            def __init__(self):
+                super().__init__()
+                self.names = []
+
+            def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+                self.names.append(str(func))
+                return func(*args, **(kwargs or {}))
+
+        args = inputs(rows=3, width=8)
+        outputs = training.forward(*args, 1e-5)
+        with Recorder() as recorder:
+            torch.autograd.grad(outputs, args, tuple(torch.ones_like(t) for t in outputs))
+        self.assertIn("rmsnorm_training.backward.default", recorder.names)
+        self.assertFalse(any("backward_fused" in name for name in recorder.names))
+
+
+@unittest.skipIf(torch is None, "PyTorch is unavailable")
+@unittest.skipIf(sys.platform == "darwin" or os.environ.get("RMSNORM_RUN_CUDA_TESTS") != "1",
+                 "physical CUDA tests require a supported platform and RMSNORM_RUN_CUDA_TESTS=1")
+class FusedBackwardCudaTest(unittest.TestCase):
+    """Candidate parity, fallback, determinism and stream checks on a physical NVIDIA GPU."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not torch.version.cuda or not torch.cuda.is_available():
+            raise unittest.SkipTest("PyTorch has no physical NVIDIA CUDA device")
+        # Windows keeps the loaded extension mapped until this process exits.
+        build = tempfile.TemporaryDirectory(prefix="rmsnorm-fused-backward-test-",
+                                            ignore_cleanup_errors=sys.platform == "win32")
+        cls.addClassCleanup(build.cleanup)
+        training.load_cuda_training(build.name)
+
+    # Eligible: FP32, width % 4 == 0 and <= 4096. Shapes cover one row, a partial final vector
+    # group, the 128x4096 receipt shape, more rows than the persistent grid, and a 64 MiB matrix.
+    ELIGIBLE_SHAPES = ((1, 4), (3, 1028), (65, 256), (128, 4096), (1031, 2052), (4096, 4096))
+
+    def assert_comparable_to_legacy(self, args):
+        legacy = torch.ops.rmsnorm_training.backward(*args)
+        candidate = torch.ops.rmsnorm_training.backward_fused(*args)
+        oracle = float64_backward(*args)
+        for name, c, l, o in zip(("dx", "dr", "dgamma"), candidate, legacy, oracle, strict=True):
+            self.assertEqual((c.dtype, c.shape, c.device), (l.dtype, l.shape, l.device), name)
+            self.assertTrue(c.is_contiguous(), name)
+            scale = max(1.0, o.abs().max().item())
+            candidate_error = (c.double() - o).abs().max().item()
+            legacy_error = (l.double() - o).abs().max().item()
+            # Different FP32 summation orders: the candidate may not be more than 2x worse than legacy.
+            self.assertLessEqual(candidate_error, 2 * legacy_error + 1e-6 * scale, name)
+            torch.testing.assert_close(c, l, rtol=1e-4, atol=1e-4 * scale)
+        return candidate
+
+    def test_eligible_candidate_matches_legacy_and_fp64_oracle(self):
+        for rows, width in self.ELIGIBLE_SHAPES:
+            residual, inverse, weight, dy, dr_out = backward_inputs(rows, width, device="cuda")
+            for residual_grad in (dr_out, None):
+                with self.subTest(rows=rows, width=width, dr_out=residual_grad is not None):
+                    args = (residual, inverse, weight, dy, residual_grad)
+                    self.assertTrue(torch.ops.rmsnorm_training.backward_fused_eligible(
+                        residual, weight, dy, residual_grad))
+                    dx, dr, _ = self.assert_comparable_to_legacy(args)
+                    self.assertNotEqual(dx.data_ptr(), dr.data_ptr())
+                    torch.testing.assert_close(dx, dr, rtol=0, atol=0)
+
+    def test_repeated_calls_return_identical_bits(self):
+        for rows, width in ((128, 4096), (4096, 4096)):
+            with self.subTest(rows=rows, width=width):
+                args = backward_inputs(rows, width, device="cuda")
+                first = torch.ops.rmsnorm_training.backward_fused(*args)
+                for _ in range(5):
+                    for a, e in zip(torch.ops.rmsnorm_training.backward_fused(*args), first, strict=True):
+                        self.assertTrue(torch.equal(a, e))
+
+    def test_ineligible_inputs_run_the_unchanged_legacy_kernels(self):
+        residual, inverse, weight, dy, dr_out = backward_inputs(65, 4096, device="cuda")
+        offset = torch.empty(65 * 4096 + 1, device="cuda")[1:].view(65, 4096).copy_(dy)
+        cases = {
+            "float64": tuple(t.double() for t in backward_inputs(65, 256, device="cuda")),
+            "odd width": backward_inputs(65, 257, device="cuda"),
+            "width above 4096": backward_inputs(3, 4100, device="cuda"),
+            "misaligned dy": (residual, inverse, weight, offset, dr_out),
+            "no dy": (residual, inverse, weight, None, dr_out),
+        }
+        for name, args in cases.items():
+            with self.subTest(name):
+                self.assertFalse(torch.ops.rmsnorm_training.backward_fused_eligible(
+                    args[0], args[2], args[3], args[4]))
+                legacy = torch.ops.rmsnorm_training.backward(*args)
+                candidate = torch.ops.rmsnorm_training.backward_fused(*args)
+                for a, e in zip(candidate, legacy, strict=True):
+                    self.assertTrue(torch.equal(a, e))
+
+    def test_noncontiguous_dy_is_copied_and_stays_eligible(self):
+        residual, inverse, weight, dy, dr_out = backward_inputs(65, 512, device="cuda")
+        column_major = dy.T.contiguous().T
+        self.assertFalse(column_major.is_contiguous())
+        self.assertTrue(torch.ops.rmsnorm_training.backward_fused_eligible(residual, weight, column_major, dr_out))
+        expected = torch.ops.rmsnorm_training.backward_fused(residual, inverse, weight, dy, dr_out)
+        actual = torch.ops.rmsnorm_training.backward_fused(residual, inverse, weight, column_major, dr_out)
+        for a, e in zip(actual, expected, strict=True):
+            self.assertTrue(torch.equal(a, e))
+
+    def test_candidate_launches_the_fused_kernel_without_legacy_kernels(self):
+        from torch.profiler import ProfilerActivity, profile
+
+        args = backward_inputs(128, 4096, device="cuda")
+        torch.ops.rmsnorm_training.backward_fused(*args)
+        torch.cuda.synchronize()
+        with profile(activities=[ProfilerActivity.CUDA]) as trace:
+            torch.ops.rmsnorm_training.backward_fused(*args)
+            torch.cuda.synchronize()
+        names = [event.name for event in trace.events() if event.device_type.name == "CUDA"]
+        self.assertTrue(any("fused_backward_rows_fp32" in name for name in names), names)
+        self.assertTrue(any("gamma_finish_ordered" in name for name in names), names)
+        self.assertFalse(any("gamma_partials" in name or "backward_rows<" in name for name in names), names)
+
+    def test_candidate_runs_on_current_stream_and_replays_in_a_graph(self):
+        args = backward_inputs(130, 1024, device="cuda")
+        expected = torch.ops.rmsnorm_training.backward_fused(*args)
+        stream = torch.cuda.Stream()
+        stream.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(stream):
+            torch.ops.rmsnorm_training.backward_fused(*args)
+            graph = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(graph, stream=stream):
+                captured = torch.ops.rmsnorm_training.backward_fused(*args)
+            graph.replay()
+        torch.cuda.current_stream().wait_stream(stream)
+        for a, e in zip(captured, expected, strict=True):
+            self.assertTrue(torch.equal(a, e))
+
+
 @unittest.skipIf(torch is None, "PyTorch is unavailable")
 @unittest.skipIf(sys.platform == "darwin" or os.environ.get("RMSNORM_RUN_CUDA_TESTS") != "1",
                  "physical CUDA tests require a supported platform and RMSNORM_RUN_CUDA_TESTS=1")

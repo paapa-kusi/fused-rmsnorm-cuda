@@ -1,0 +1,130 @@
+[
+  {
+    "shape": [
+      1,
+      4096
+    ],
+    "mode": "eager",
+    "changed_input": false,
+    "residual_exact": true,
+    "weight_exact": true,
+    "direct_max_tolerance_fraction": 0.23917615330006678,
+    "direct_exact": true,
+    "python_native_max_tolerance_fraction": 0.5431830526887561,
+    "python_native_exact": false,
+    "python_native_gate": true,
+    "rounded_gate": true
+  },
+  {
+    "shape": [
+      1,
+      4096
+    ],
+    "mode": "eager",
+    "changed_input": true,
+    "residual_exact": true,
+    "weight_exact": true,
+    "direct_max_tolerance_fraction": 0.1117077356804286,
+    "direct_exact": true,
+    "python_native_max_tolerance_fraction": 0.28113578858588695,
+    "python_native_exact": false,
+    "python_native_gate": false,
+    "rounded_gate": true
+  },
+  {
+    "shape": [
+      1,
+      4096
+    ],
+    "mode": "graph",
+    "changed_input": false,
+    "residual_exact": true,
+    "weight_exact": true,
+    "direct_max_tolerance_fraction": 0.23917615330006678,
+    "direct_exact": true,
+    "python_native_max_tolerance_fraction": 0.5431830526887561,
+    "python_native_exact": false,
+    "python_native_gate": true,
+    "rounded_gate": true
+  },
+  {
+    "shape": [
+      1,
+      4096
+    ],
+    "mode": "graph",
+    "changed_input": true,
+    "residual_exact": true,
+    "weight_exact": true,
+    "direct_max_tolerance_fraction": 0.1117077356804286,
+    "direct_exact": true,
+    "python_native_max_tolerance_fraction": 0.28113578858588695,
+    "python_native_exact": false,
+    "python_native_gate": false,
+    "rounded_gate": true
+  },
+  {
+    "shape": [
+      256,
+      8192
+    ],
+    "mode": "eager",
+    "changed_input": false,
+    "residual_exact": true,
+    "weight_exact": true,
+    "direct_max_tolerance_fraction": 0.31979681154274325,
+    "direct_exact": false,
+    "python_native_max_tolerance_fraction": 0.8888888888888888,
+    "python_native_exact": false,
+    "python_native_gate": true,
+    "rounded_gate": true
+  },
+  {
+    "shape": [
+      256,
+      8192
+    ],
+    "mode": "eager",
+    "changed_input": true,
+    "residual_exact": true,
+    "weight_exact": true,
+    "direct_max_tolerance_fraction": 0.1117077356804286,
+    "direct_exact": true,
+    "python_native_max_tolerance_fraction": 0.28113578858588695,
+    "python_native_exact": false,
+    "python_native_gate": false,
+    "rounded_gate": true
+  },
+  {
+    "shape": [
+      256,
+      8192
+    ],
+    "mode": "graph",
+    "changed_input": false,
+    "residual_exact": true,
+    "weight_exact": true,
+    "direct_max_tolerance_fraction": 0.31979681154274325,
+    "direct_exact": false,
+    "python_native_max_tolerance_fraction": 0.8888888888888888,
+    "python_native_exact": false,
+    "python_native_gate": true,
+    "rounded_gate": true
+  },
+  {
+    "shape": [
+      256,
+      8192
+    ],
+    "mode": "graph",
+    "changed_input": true,
+    "residual_exact": true,
+    "weight_exact": true,
+    "direct_max_tolerance_fraction": 0.1117077356804286,
+    "direct_exact": true,
+    "python_native_max_tolerance_fraction": 0.28113578858588695,
+    "python_native_exact": false,
+    "python_native_gate": false,
+    "rounded_gate": true
+  }
+]

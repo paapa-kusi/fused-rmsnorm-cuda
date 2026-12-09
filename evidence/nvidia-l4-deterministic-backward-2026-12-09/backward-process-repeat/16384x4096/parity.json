@@ -1,0 +1,49 @@
+{
+  "pytorch_eager": {
+    "status": "reference"
+  },
+  "custom_original": {
+    "status": "passed",
+    "forward_max_abs": {
+      "y": 1.9073486328125e-06,
+      "total": 0.0
+    },
+    "gradient_max_abs": {
+      "dx": 1.9073486328125e-06,
+      "dr": 1.9073486328125e-06,
+      "dgamma": 0.0003662109375
+    },
+    "bitwise_evaluations": null
+  },
+  "custom_fused": {
+    "status": "passed",
+    "forward_max_abs": {
+      "y": 1.9073486328125e-06,
+      "total": 0.0
+    },
+    "gradient_max_abs": {
+      "dx": 1.9073486328125e-06,
+      "dr": 1.9073486328125e-06,
+      "dgamma": 0.0002727508544921875
+    },
+    "bitwise_evaluations": 10,
+    "gradient_sha256": {
+      "dx": "34543e19e2e33a6bbd73be58ce110c701d124a499a4873236036cae0c0a8ed00",
+      "dr": "34543e19e2e33a6bbd73be58ce110c701d124a499a4873236036cae0c0a8ed00",
+      "dgamma": "caad28ef80a608058cfbbcb1aae9670f88238ee737605fb3dd68dbe462bb0f8c"
+    }
+  },
+  "liger_eager": {
+    "status": "passed",
+    "gradient_max_abs": {
+      "dx": 1.9073486328125e-06,
+      "dr": 1.9073486328125e-06,
+      "dgamma": 0.0002288818359375
+    },
+    "bitwise_evaluations": null,
+    "forward_max_abs": {
+      "y": 1.9073486328125e-06,
+      "total": 0.0
+    }
+  }
+}

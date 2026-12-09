@@ -1,0 +1,26 @@
+{
+  "custom_original": {
+    "samples": 120,
+    "p50_us": 184.8360002040863,
+    "p95_us": 242.66000092029572,
+    "paired_median_vs_fused": 1.0597091176167113
+  },
+  "liger_eager": {
+    "samples": 120,
+    "p50_us": 405.23600578308105,
+    "p95_us": 531.9679975509644,
+    "paired_median_vs_fused": 2.3155015063912145
+  },
+  "pytorch_eager": {
+    "samples": 120,
+    "p50_us": 196.13200426101685,
+    "p95_us": 253.82399559020996,
+    "paired_median_vs_fused": 1.0922702675649156
+  },
+  "custom_fused": {
+    "samples": 120,
+    "p50_us": 174.6480017900467,
+    "p95_us": 246.55599892139435,
+    "paired_median_vs_fused": 1.0
+  }
+}
