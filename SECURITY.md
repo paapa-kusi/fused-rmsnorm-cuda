@@ -10,7 +10,7 @@ reporting was disabled when checked on 2026-12-09.
 
 Scope: the public repository, static Pages artifact, Python CLI and PyTorch/CUDA
 package, CI, and the local coordination tooling used for this pass. FIXED rows
-refer to the security pull request carrying this file. Repository settings and
+refer to [security PR #23](https://github.com/paapa-kusi/fused-rmsnorm-cuda/pull/23). Repository settings and
 deployed content were checked separately from the staged candidate.
 
 | # | Control | Verdict | Evidence or scope |
@@ -39,7 +39,7 @@ deployed content were checked separately from the staged candidate.
 | 22 | Safe user-facing errors | FIXED | Capture CLI paths now surface concise read and decode errors. [CLI tests](tests/test_workflow.py) and [Windows tests](tests/test_windows_capture.py) assert controlled failures. |
 | 23 | Privacy in logs and evidence | FIXED | A current research note dropped an internal machine label. Current docs, evidence and the two tracked trace archives were checked for common identifiers. The notebook had no saved outputs. Historical content remains in Git. |
 | 24 | Dependency vulnerabilities | FIXED | Both npm lockfile audits were clean. pip-audit reported advisories on Torch 2.5.1 and zero on 2.13.0 or the audited CI tool set. [CI pin](.github/ci/requirements-torch.txt) and [package floor](pyproject.toml) now use 2.13.0. |
-| 25 | Dependency names and pins | PASS | Both npm locks resolved in npm audit. The pinned Python CI tools resolved in pip-audit. Official Torch CPU wheel URLs for Linux x86-64 and CI Python 3.10 and 3.12 responded. The public package declares a tested-version floor and a major-version ceiling. |
+| 25 | Dependency names and pins | PASS | Both npm locks resolved in npm audit. The pinned Python CI tools resolved in pip-audit. Official Torch CPU wheel URLs for Linux x86-64 and CI Python 3.10 and 3.12 responded. The public package declares a compatibility floor and a major-version ceiling. The installed-wheel check at the new floor runs in CI. |
 | 26 | Prompt injection | N/A | The application sends no scraped documents or user input to an LLM. |
 | 27 | Agent hygiene | PASS | Redacted scans covered the security worktree and local board data. No GPU session was started during this pass. Earlier hardware provenance is recorded with the corresponding captures. |
 | 28 | Tools, skills and Action pins | FIXED | Both workflows pin every `uses:` reference to a full commit. The audit inventory below records the tools and sources used. |
