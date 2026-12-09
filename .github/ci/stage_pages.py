@@ -11,6 +11,18 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 SHOWCASE_FILES = (
+    "brand-assets/favicon.svg",
+    "brand-assets/fonts/OFL-InstrumentSans.txt",
+    "brand-assets/fonts/OFL-JetBrainsMono.txt",
+    "brand-assets/fonts/instrument-sans-var.subset.woff2",
+    "brand-assets/fonts/jetbrains-mono-var.subset.woff2",
+    "brand-assets/lockup.svg",
+    "brand-assets/mark-mono.svg",
+    "brand-assets/mark.svg",
+    "brand-motion.css",
+    "brand-motion.js",
+    "brand.css",
+    "brand/index.html",
     "dispatch-holdout.html",
     "explorer.html",
     "explorer.css",
@@ -73,7 +85,10 @@ class LinkCollector(HTMLParser):
 
 
 def _collect_files() -> dict[str, Path]:
-    files = {"index.html": ROOT / ".github/ci/pages-index.html"}
+    files = {
+        "index.html": ROOT / ".github/ci/pages-index.html",
+        "brand/index.html": ROOT / ".github/ci/brand-index.html",
+    }
     for name in SHOWCASE_FILES:
         path = f"showcase/{name}"
         files[path] = ROOT / path

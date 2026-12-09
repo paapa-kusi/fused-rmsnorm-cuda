@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-labelledby="t">
+  <title id="t">RMSNorm Explorer roofline mark</title>
+  <g fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2 42 L18 10 H46"/>
+    <path d="M12 42 L25 16 H46" opacity=".62"/>
+    <path d="M22 42 L32 22 H46" opacity=".36"/>
+  </g>
+  <circle cx="18" cy="10" r="4" fill="currentColor"/>
+</svg>

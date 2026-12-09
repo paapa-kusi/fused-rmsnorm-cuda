@@ -4,12 +4,18 @@ const byId = (id) => document.getElementById(id);
 const filters = byId("filters");
 const form = filters.form;
 const status = byId("status");
+const result = status.closest(".result");
 const measured = byId("measured");
 const recover = byId("recover");
 const retry = byId("retry");
 const receipt = byId("receipt");
 const overview = byId("overview");
 const overviewButtons = new Map();
+const profileNames = {
+  candidate_vector: "Packed CUDA",
+  custom_fused: "Original fused",
+  candidate_shuffle: "Shuffle",
+};
 const decimal = new Intl.NumberFormat("en-US", {
   minimumFractionDigits: 3,
   maximumFractionDigits: 3,
@@ -42,15 +48,18 @@ function missingReason(selection) {
   }
   const framework = byId("baseline").selectedOptions[0].text;
   if (evidence.optional[selection.baseline] === "not_requested") {
-    return `${framework} was unrun in this capture.`;
+    return `${framework} was not included in this capture.`;
   }
   return "No eligible pair was recorded for this selection.";
 }
 
 function showMessage(message, action) {
+  result.dataset.state = action;
   status.textContent = message;
   byId("loading-link").hidden = true;
   measured.hidden = true;
+  byId("dram-profile").hidden = true;
+  byId("profile-empty").hidden = action !== "recover";
   recover.hidden = action !== "recover";
   retry.hidden = action !== "reload";
 }
@@ -58,6 +67,7 @@ function showMessage(message, action) {
 function showComparison(row) {
   const shape = formatShape(row.shape);
   const mode = byId("mode").selectedOptions[0].text;
+  result.dataset.state = "measured";
   status.textContent = `Measured · ${evidence.device} · FP16 · ${shape} · ${mode} · PyTorch`;
   byId("ratio").textContent = formatRatio(row.ratio);
   byId("ratio-description").textContent = "Median paired PyTorch / packed latency";
@@ -70,8 +80,11 @@ function showComparison(row) {
   }
   const [baselineError, packedError] = row.toleranceFractions;
   byId("tolerance-fractions").textContent =
-    `Largest fraction of allowed normalized error: PyTorch ${(baselineError * 100).toFixed(1)}%, packed ${(packedError * 100).toFixed(1)}%.`;
-  const hasProfile = row.mode === "eager" && row.shape === "4096×8192" && evidence.nsight.length > 0;
+    `Largest share of the allowed normalized error for this pair: PyTorch ${(baselineError * 100).toFixed(1)}%, packed ${(packedError * 100).toFixed(1)}%.`;
+  const hasProfile = row.mode === "eager" && row.shape === "4096×8192"
+    && evidence.nsight.some((profile) => profile.method === "candidate_vector");
+  byId("dram-profile").hidden = !hasProfile;
+  byId("profile-empty").hidden = hasProfile;
   byId("nsight").hidden = !hasProfile;
   byId("nsight-missing").hidden = hasProfile;
   recover.hidden = true;
@@ -112,7 +125,15 @@ function buildOverview() {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = formatRatio(row.ratio);
-      button.setAttribute("aria-label", `${shape.text}, ${mode.text}, ${button.textContent}`);
+      const isLowest = row === lowest;
+      const intensity = (row.ratio - lowest.ratio) / (highest.ratio - lowest.ratio || 1);
+      button.style.setProperty("--intensity", intensity.toFixed(2));
+      if (isLowest) {
+        const marker = document.createElement("span");
+        marker.textContent = "Lowest";
+        button.append(marker);
+      }
+      button.setAttribute("aria-label", `${shape.text}, ${mode.text}, ${formatRatio(row.ratio)}${isLowest ? ", lowest" : ""}`);
       button.addEventListener("click", () => {
         byId("shape").value = row.shape;
         byId("mode").value = row.mode;
@@ -160,6 +181,34 @@ function applySelection() {
   history.replaceState(null, "", url);
 }
 
+function buildProfile() {
+  const profiles = [...evidence.nsight].sort(
+    (left, right) => left.achieved_dram_gb_s - right.achieved_dram_gb_s
+  );
+  const packed = profiles.find((profile) => profile.method === "candidate_vector");
+  if (packed) byId("profile-peak").textContent = `${packed.nominal_peak_percent.toFixed(2)}%`;
+  for (const profile of profiles) {
+    const item = document.createElement("li");
+    const label = document.createElement("span");
+    const value = document.createElement("strong");
+    const track = document.createElement("div");
+    const fill = document.createElement("span");
+    label.textContent = profileNames[profile.method];
+    value.textContent = `${profile.achieved_dram_gb_s.toFixed(2)} GB/s`;
+    track.className = "profile-track";
+    track.setAttribute("aria-hidden", "true");
+    fill.style.inlineSize = `${profile.nominal_peak_percent}%`;
+    track.append(fill);
+    item.append(label, value, track);
+    if (profile === packed) item.className = "profile-packed";
+    byId("profile-chart").append(item);
+  }
+  definitionList(byId("bandwidth"), profiles.map((profile) => [
+    profileNames[profile.method],
+    `${profile.achieved_dram_gb_s.toFixed(2)} GB/s · ${profile.nominal_peak_percent.toFixed(2)}% of nominal peak`,
+  ]));
+}
+
 function initialize() {
   evidence = JSON.parse(byId("evidence").textContent);
   if (evidence.comparisons.length === 0) {
@@ -170,15 +219,7 @@ function initialize() {
   definitionList(byId("protocol"), Object.entries(evidence.protocol));
   const [atol, rtol] = evidence.tolerances;
   byId("normalized").textContent = `FP64 reference · atol ${atol} · rtol ${rtol}`;
-  const profileNames = {
-    candidate_vector: "Packed CUDA",
-    custom_fused: "Original fused",
-    candidate_shuffle: "Shuffle",
-  };
-  definitionList(byId("bandwidth"), evidence.nsight.map((row) => [
-    profileNames[row.method],
-    `${row.achieved_dram_gb_s.toFixed(2)} GB/s · ${row.nominal_peak_percent.toFixed(2)}% of nominal peak`,
-  ]));
+  buildProfile();
   buildOverview();
   readSelection();
   byId("loading-link").hidden = true;

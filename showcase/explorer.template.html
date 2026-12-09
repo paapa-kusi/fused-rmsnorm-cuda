@@ -4,156 +4,190 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>RMSNorm benchmark explorer</title>
+  <link rel="icon" type="image/svg+xml" href="brand-assets/favicon.svg">
+  <link rel="stylesheet" href="brand.css">
   <link rel="stylesheet" href="explorer.css">
-  <script defer src="explorer.js"></script>
+  <link rel="stylesheet" href="brand-motion.css">
+  <script defer blocking="render" src="explorer.js"></script>
+  <script defer src="brand-motion.js"></script>
 </head>
 <body>
+  <a class="skip" href="#device">Skip to comparison</a>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <span class="wordmark"><img class="mark" src="brand-assets/mark.svg" width="24" height="24" alt=""> RMSNorm</span>
+      <nav aria-label="Exhibits">
+        <a href="measured.html">Archive</a>
+        <a href="index.html">Simulation</a>
+        <a href="brand/index.html">Brand</a>
+      </nav>
+    </div>
+  </header>
   <main>
-    <header>
-      <h1>RMSNorm benchmark explorer</h1>
-      <p>Compare the packed CUDA kernel with a framework baseline for residual add + RMSNorm.</p>
-    </header>
+    <div class="workbench">
+      <header class="intro">
+        <h1>Benchmark<br> <span>explorer</span></h1>
+        <p class="intro-copy">Compare packed CUDA and PyTorch for residual add + RMSNorm on Tesla T4.</p>
+      </header>
 
-    <form aria-labelledby="comparison-heading">
-      <h2 id="comparison-heading">Comparison</h2>
-      <fieldset id="filters" disabled aria-label="Comparison filters">
-        <div>
-          <label for="device">Device</label>
-          <select id="device" name="device">
-            <option value="t4">$t4</option>
-            <optgroup label="Unmeasured comparison"><option value="rtx2070">RTX 2070</option></optgroup>
-          </select>
-        </div>
-        <div>
-          <label for="shape">Shape</label>
-          <select id="shape" name="shape">
-            $shapes
-          </select>
-        </div>
-        <div>
-          <label for="precision">Precision</label>
-          <select id="precision" name="precision">
-            <option value="fp16">FP16</option>
-            <optgroup label="Unmeasured comparison">
-              <option value="bf16-storage">BF16-storage</option>
-              <option value="bf16">BF16</option>
-            </optgroup>
-          </select>
-        </div>
-        <div>
-          <label for="mode">Execution mode</label>
-          <select id="mode" name="mode">
-            <option value="eager">Eager</option>
-            <option value="graph">CUDA graph</option>
-          </select>
-        </div>
-        <div>
-          <label for="baseline">Baseline</label>
-          <select id="baseline" name="baseline">
-            <option value="torch_native">PyTorch</option>
-            <optgroup label="Unmeasured comparison">
-              <option value="vllm_cuda">vLLM</option>
-              <option value="liger_rms">Liger</option>
-            </optgroup>
-          </select>
-        </div>
-      </fieldset>
-    </form>
-
-    <section class="result" aria-label="Comparison result">
-      <p id="status" role="status" tabindex="-1">Loading comparison evidence…</p>
-      <a id="loading-link" href="../evidence/tesla-t4-colab-2026-12-06/summary.csv">Open measured latency summary</a>
-      <noscript><p>Enable JavaScript to change comparisons.</p></noscript>
-      <button id="recover" type="button" hidden>Return to measured comparison</button>
-      <a id="retry" href="explorer.html" hidden>Reload comparison</a>
-      <div id="measured" hidden>
-        <div class="result-grid">
-          <div class="speed">
-            <p id="ratio" class="ratio"></p>
-            <p id="ratio-description"></p>
+      <form aria-labelledby="comparison-heading">
+        <h2 id="comparison-heading">Configure comparison</h2>
+        <fieldset id="filters" disabled aria-label="Comparison filters">
+          <div>
+            <label for="device">Device</label>
+            <select id="device" name="device">
+              <option value="t4">$t4</option>
+              <optgroup label="Unmeasured comparison"><option value="rtx2070">RTX 2070</option></optgroup>
+            </select>
           </div>
-          <table>
-            <caption>Latency per call (µs)</caption>
-            <thead><tr><th scope="col">Path</th><th scope="col">p50</th><th scope="col">p95</th></tr></thead>
-            <tbody>
-              <tr><th scope="row">PyTorch</th><td id="torch-p50"></td><td id="torch-p95"></td></tr>
-              <tr><th scope="row">Packed CUDA</th><td id="packed-p50"></td><td id="packed-p95"></td></tr>
-            </tbody>
-          </table>
-        </div>
-        <p class="subtle">Packed CUDA uses one vectorized kernel for add and RMSNorm. PyTorch times add, RMSNorm and output copy. Both paths write the residual sum and normalized output.</p>
-        <div class="comparison-facts">
-          <section aria-labelledby="parity-heading">
-            <h3 id="parity-heading">Output parity · PASS</h3>
-            <dl>
-              <dt>Residual sum</dt><dd>Exact FP16 · atol 0 · rtol 0</dd>
-              <dt>Normalized output</dt><dd id="normalized"></dd>
-            </dl>
-          </section>
-          <section aria-labelledby="conditions-heading">
-            <h3 id="conditions-heading">Run conditions</h3>
-            <dl id="conditions"></dl>
-          </section>
-        </div>
-        <details id="overview">
-          <summary>Compare shapes <span id="overview-range"></span></summary>
-          <table class="shape-table">
-            <caption>Median paired PyTorch / packed latency · T4 FP16</caption>
-            <thead><tr><th scope="col">Shape</th><th scope="col">Eager</th><th scope="col">CUDA graph</th></tr></thead>
-            <tbody id="shape-rows"></tbody>
-          </table>
-        </details>
-        <details id="receipt">
-          <summary>Evidence and reproduction</summary>
-          <div class="receipt-body">
-            <p id="capture-scope">Whole-capture files. Filter the raw timing CSV by case and mode to find a comparison.</p>
-            <nav class="links" aria-labelledby="capture-scope">
-              <a download href="../evidence/tesla-t4-colab-2026-12-06/timings.csv">Raw timing CSV</a>
-              <a href="../evidence/tesla-t4-colab-2026-12-06/parity.jsonl">Parity records</a>
-              <a href="../evidence/tesla-t4-colab-2026-12-06/receipt.json">Run receipt</a>
-            </nav>
-            <div class="links"><a href="#reproduce">Reproduction steps</a></div>
-            <div class="receipt-grid">
-              <section aria-labelledby="protocol-heading">
-                <h3 id="protocol-heading">Timing protocol</h3>
-                <dl id="protocol"></dl>
-                <p>Reset inputs and synchronize after eviction before each sample. Eager intervals can include host submission gaps. Timing clocks were unavailable.</p>
-              </section>
-              <section aria-labelledby="checks-heading">
-                <h3 id="checks-heading">Parity details</h3>
-                <p>Changed-input canary exact in both paths.</p>
-                <p id="tolerance-fractions"></p>
-              </section>
+          <div>
+            <label for="shape">Shape</label>
+            <select id="shape" name="shape">
+              $shapes
+            </select>
+          </div>
+          <div>
+            <label for="precision">Precision</label>
+            <select id="precision" name="precision">
+              <option value="fp16">FP16</option>
+              <optgroup label="Unmeasured comparison">
+                <option value="bf16-storage">BF16-storage</option>
+                <option value="bf16">BF16</option>
+              </optgroup>
+            </select>
+          </div>
+          <div>
+            <label for="mode">Execution mode</label>
+            <select id="mode" name="mode">
+              <option value="eager">Eager</option>
+              <option value="graph">CUDA graph</option>
+            </select>
+          </div>
+          <div>
+            <label for="baseline">Baseline</label>
+            <select id="baseline" name="baseline">
+              <option value="torch_native">PyTorch</option>
+              <optgroup label="Unmeasured comparison">
+                <option value="vllm_cuda">vLLM</option>
+                <option value="liger_rms">Liger</option>
+              </optgroup>
+            </select>
+          </div>
+        </fieldset>
+      </form>
+
+      <section class="result" aria-label="Comparison result">
+        <p id="status" role="status" tabindex="-1">Loading comparison evidence…</p>
+        <a id="loading-link" href="../evidence/tesla-t4-colab-2026-12-06/summary.csv">Open measured latency summary</a>
+        <noscript><p>Enable JavaScript to change comparisons.</p></noscript>
+        <button id="recover" type="button" hidden>Return to measured comparison</button>
+        <a id="retry" href="explorer.html" hidden>Reload comparison</a>
+        <div id="measured" hidden>
+          <div class="result-grid">
+            <div class="speed">
+              <p id="ratio" class="ratio"></p>
+              <p id="ratio-description"></p>
             </div>
-            <section aria-labelledby="nsight-heading">
-              <h3 id="nsight-heading">Nsight Compute</h3>
-              <p id="nsight-missing" hidden>No matching DRAM capture. The available profile covers Tesla T4 FP16, 4096 × 8192, eager custom kernels.</p>
-              <div id="nsight">
-                <p>Separate eager ablation on the T4. Each rate uses measured DRAM read + write bytes over active kernel time. ECC enabled, application replay, cache and clock control disabled.</p>
-                <dl id="bandwidth"></dl>
-                <nav class="links" aria-label="Nsight exports">
-                  <a href="../evidence/tesla-t4-colab-2026-12-06/ncu/4096x8192-candidate_vector-eager-counters.csv">Packed export</a>
-                  <a href="../evidence/tesla-t4-colab-2026-12-06/ncu/4096x8192-custom_fused-eager-counters.csv">Original fused export</a>
-                  <a href="../evidence/tesla-t4-colab-2026-12-06/ncu/4096x8192-candidate_shuffle-eager-counters.csv">Shuffle export</a>
-                </nav>
+            <table class="latency">
+              <caption>Latency per call (µs)</caption>
+              <thead><tr><th scope="col">Path</th><th scope="col">p50</th><th scope="col">p95</th></tr></thead>
+              <tbody>
+                <tr class="baseline"><th scope="row">PyTorch</th><td id="torch-p50"></td><td id="torch-p95"></td></tr>
+                <tr class="packed"><th scope="row">Packed CUDA</th><td id="packed-p50"></td><td id="packed-p95"></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <details id="overview">
+            <summary>Compare shapes <span id="overview-range"></span></summary>
+            <table class="shape-table">
+              <caption>Median paired PyTorch / packed latency · T4 FP16</caption>
+              <thead><tr><th scope="col">Shape</th><th scope="col">Eager</th><th scope="col">CUDA graph</th></tr></thead>
+              <tbody id="shape-rows"></tbody>
+            </table>
+          </details>
+          <details id="receipt">
+            <summary>Evidence and reproduction</summary>
+            <div class="receipt-body">
+              <p id="capture-scope">Whole-capture files. Filter the raw timing CSV by case and mode to find a comparison.</p>
+              <nav class="links" aria-labelledby="capture-scope">
+                <a download href="../evidence/tesla-t4-colab-2026-12-06/timings.csv">Raw timing CSV</a>
+                <a href="../evidence/tesla-t4-colab-2026-12-06/parity.jsonl">Parity records</a>
+                <a href="../evidence/tesla-t4-colab-2026-12-06/receipt.json">Run receipt</a>
+              </nav>
+              <div class="links"><a href="#reproduce">Reproduction steps</a></div>
+              <div class="receipt-grid">
+                <section aria-labelledby="protocol-heading">
+                  <h3 id="protocol-heading">Timing protocol</h3>
+                  <dl id="protocol"></dl>
+                  <p>Reset inputs and synchronize after eviction before each sample. Eager intervals can include host submission gaps. Timing clocks were unavailable.</p>
+                </section>
+                <section aria-labelledby="checks-heading">
+                  <h3 id="checks-heading">Parity details</h3>
+                  <p>Changed-input canary exact in both paths.</p>
+                  <p id="tolerance-fractions"></p>
+                </section>
               </div>
-            </section>
-            <section aria-labelledby="reproduce">
-              <h3 id="reproduce">Reproduce on a Linux Tesla T4</h3>
-              <p>Use CUDA PyTorch, an SM75-compatible nvcc, an x86-64 compiler and Ninja. The run used source revision <code>14f562ea9036</code>.</p>
-              <p><code>python -B production/bench_roofline.py --device t4 --check-runtime</code></p>
-              <p><code>python -B production/bench_roofline.py --device t4 --run --optional-arm torch_compile --output ./t4-run</code></p>
-              <p>For each eager profiler target, set <code>METHOD</code> to <code>custom_fused</code>, <code>candidate_shuffle</code> or <code>candidate_vector</code> and use a new export path.</p>
-              <pre><code>ncu --replay-mode application --cache-control none --clock-control none --profile-from-start off \
+              <section aria-labelledby="nsight-heading">
+                <h3 id="nsight-heading">Nsight Compute</h3>
+                <p id="nsight-missing" hidden>No matching DRAM capture. The available profile covers Tesla T4 FP16, 4096 × 8192, eager custom kernels.</p>
+                <div id="nsight">
+                  <p>Separate eager ablation on the T4. Each rate uses measured DRAM read + write bytes over active kernel time. ECC enabled, application replay, cache and clock control disabled.</p>
+                  <dl id="bandwidth"></dl>
+                  <nav class="links" aria-label="Nsight exports">
+                    <a href="../evidence/tesla-t4-colab-2026-12-06/ncu/4096x8192-candidate_vector-eager-counters.csv">Packed export</a>
+                    <a href="../evidence/tesla-t4-colab-2026-12-06/ncu/4096x8192-custom_fused-eager-counters.csv">Original fused export</a>
+                    <a href="../evidence/tesla-t4-colab-2026-12-06/ncu/4096x8192-candidate_shuffle-eager-counters.csv">Shuffle export</a>
+                  </nav>
+                </div>
+              </section>
+              <section aria-labelledby="reproduce">
+                <h3 id="reproduce">Reproduce on a Linux Tesla T4</h3>
+                <p>Use CUDA PyTorch, an SM75-compatible nvcc, an x86-64 compiler and Ninja. The run used source revision <code>14f562ea9036</code>.</p>
+                <p><code>python -B production/bench_roofline.py --device t4 --check-runtime</code></p>
+                <p><code>python -B production/bench_roofline.py --device t4 --run --optional-arm torch_compile --output ./t4-run</code></p>
+                <p>For each eager profiler target, set <code>METHOD</code> to <code>custom_fused</code>, <code>candidate_shuffle</code> or <code>candidate_vector</code> and use a new export path.</p>
+                <pre><code>ncu --replay-mode application --cache-control none --clock-control none --profile-from-start off \
   --metrics dram__bytes_read.sum,dram__bytes_write.sum,gpu__time_duration.sum,sm__cycles_elapsed.avg.per_second \
   --export "./t4-run/$$METHOD" python -B production/bench_roofline.py --device t4 \
   --_profile-target 9 "$$METHOD" eager --output ./t4-run
 ncu --import "./t4-run/$$METHOD.ncu-rep" --csv --page raw --print-units base --print-kernel-base demangled</code></pre>
+              </section>
+            </div>
+          </details>
+          <div class="comparison-facts">
+            <section aria-labelledby="parity-heading">
+              <h3 id="parity-heading">Output parity · PASS</h3>
+              <dl>
+                <dt>Residual sum</dt><dd>Exact FP16 · atol 0 · rtol 0</dd>
+                <dt>Normalized output</dt><dd id="normalized"></dd>
+              </dl>
             </section>
+            <section aria-labelledby="conditions-heading">
+              <h3 id="conditions-heading">Run conditions</h3>
+              <dl id="conditions"></dl>
+            </section>
+            <p class="subtle">Packed CUDA uses one vectorized kernel for add and RMSNorm. PyTorch times add, RMSNorm and output copy. Both paths write the residual sum and normalized output. Paired latency measures end-to-end CUDA event intervals per call. Eager intervals can include host submission gaps.</p>
           </div>
-        </details>
-      </div>
-    </section>
+        </div>
+      </section>
+      <figure id="dram-profile" class="profile" aria-labelledby="profile-heading" hidden>
+        <figcaption>
+          <h2 id="profile-heading" aria-label="Nsight Compute DRAM throughput">DRAM throughput</h2>
+          <p class="profile-scope">Separate Nsight Compute capture for custom kernels · Tesla T4 · FP16 · 4096 × 8192 · eager</p>
+        </figcaption>
+        <div class="profile-readout">
+          <strong id="profile-peak"></strong>
+          <span>of nominal DRAM peak<br>for Packed CUDA</span>
+        </div>
+        <ul class="profile-chart" id="profile-chart" aria-label="Measured bandwidth by kernel"></ul>
+        <div class="profile-axis" aria-hidden="true"><span>0</span><span>80</span><span>160</span><span>240</span><span>320 GB/s</span></div>
+        <p class="profile-note">DRAM read + write bytes ÷ active kernel time. Nominal T4 peak is 320 GB/s.</p>
+      </figure>
+      <aside id="profile-empty" class="profile profile-empty" hidden>
+        <h2>No matching DRAM profile</h2>
+        <p>Separate custom-kernel profile available for Tesla T4 · FP16 · 4096 × 8192 · eager with the PyTorch comparison selected.</p>
+      </aside>
+    </div>
 
     <section class="limits" aria-labelledby="limits-heading">
       <h2 id="limits-heading">Where the result stops</h2>
@@ -165,11 +199,14 @@ ncu --import "./t4-run/$$METHOD.ncu-rep" --csv --page raw --print-units base --p
       </ul>
     </section>
 
-    <nav class="archive links" aria-label="Earlier exhibits">
+    <nav class="archive" aria-labelledby="archive-heading">
+      <h2 id="archive-heading">Earlier exhibits</h2>
+      <div class="links">
       <a href="measured.html">Earlier RTX 2070 measurements</a>
       <a href="dispatch-holdout.html">Dispatch holdout</a>
       <a href="warp-intervention.html">Warp intervention</a>
       <a href="index.html">Simulation</a>
+      </div>
     </nav>
   </main>
   <script id="evidence" type="application/json">$evidence</script>
