@@ -2,6 +2,16 @@
 
 The installable operator exposes functional residual add plus RMSNorm through `fused_rmsnorm_cuda.forward`. It returns the normalized activations and the residual sum and registers first-order gradients for both inputs and the weight. CPU supports contiguous FP32/FP64 matrices. CUDA uses the bundled training kernel, compiled once per process by an explicit `load_cuda_training()` call. The packed FP16 inference implementation and its benchmark remain separate. [API and installation](README.md#install-and-use) · [Design](DESIGN.md)
 
+## Benchmark explorer
+
+Open [the explorer](showcase/explorer.html) directly from disk. The default shows the committed Tesla T4 FP16 4096 × 8192 eager comparison against PyTorch, with latency, parity tolerances and run conditions visible. **Compare shapes** opens the matrix of 20 measured comparisons. Selecting a cell takes focus to its result. Recovery from an unmeasured selection retains shape and mode, and the query string preserves valid selections on reload.
+
+The final builder run passed 12 offline Playwright checks at 1440 × 900 and 390 × 844 using installed macOS Chrome and the [local Pages stage](build/explorer-revision.wvutYk/site/index.html). The CPU suite ran 75 tests with 5 skips. Evidence, staging and Radon checks passed. The [implementation receipt](docs/product/receipts.md#blind-review-revision) records commands, snapshots, traces and the blind review changes.
+
+The [independent review and implementation follow-up](docs/product/verification.md#implementation-follow-up) record the evidence scope labels, inline Nsight commands and local checks. The disclosure stays closed by default. The curated [desktop](docs/product/artifacts/after-desktop.png) and [phone](docs/product/artifacts/after-phone.png) screenshots match the Playwright expectations. The refreshed [desktop trace](docs/product/artifacts/after-desktop-workflow-trace.zip) and [phone trace](docs/product/artifacts/after-phone-workflow-trace.zip) passed the decompressed path scan and Playwright trace checks. The phone gain-range summary still requires scrolling.
+
+Next, review the local diff and artifacts for acceptance. The measured scope remains one T4 timing process. The hardware follow-up is an independent repeat with clock telemetry and a matched RTX 2070 framework run.
+
 ## What works
 
 - Build and install the Python wheel from a fresh checkout with `python -m pip install .`. The [wheel smoke](.github/ci/check-wheel.sh) installs the artifact outside the checkout and exercises CPU forward, odd-width FP64 gradcheck and the unavailable-CUDA diagnostic.
@@ -17,13 +27,3 @@ The evidence CI job enforces Radon CC ≤10 in active Python source, including t
 ## Hardware blockers
 
 The free Colab CLI route is unverified and the Kaggle route was signed out at the last check. The Alienware RTX 2070 had CUDA PyTorch in `t3gpu` and no discoverable nvcc. Use a free authorized runtime or an approved workspace-local CUDA toolchain for the next GPU acceptance run.
-
-## Benchmark explorer
-
-Open [the explorer](showcase/explorer.html) directly from disk. The default shows the committed Tesla T4 FP16 4096 × 8192 eager comparison against PyTorch, with latency, parity tolerances and run conditions visible. **Compare shapes** opens the matrix of 20 measured comparisons. Selecting a cell takes focus to its result. Recovery from an unmeasured selection retains shape and mode, and the query string preserves valid selections on reload.
-
-The final builder run passed 12 offline Playwright checks at 1440 × 900 and 390 × 844 using installed macOS Chrome and the [local Pages stage](build/explorer-revision.wvutYk/site/index.html). The CPU suite ran 75 tests with 5 skips. Evidence, staging and Radon checks passed. The [implementation receipt](docs/product/receipts.md#blind-review-revision) records commands, snapshots, traces and the blind review changes.
-
-The [independent review and implementation follow-up](docs/product/verification.md#implementation-follow-up) record the evidence scope labels, inline Nsight commands and local checks. The disclosure stays closed by default. The curated [desktop](docs/product/artifacts/after-desktop.png) and [phone](docs/product/artifacts/after-phone.png) screenshots match the Playwright expectations. The refreshed [desktop trace](docs/product/artifacts/after-desktop-workflow-trace.zip) and [phone trace](docs/product/artifacts/after-phone-workflow-trace.zip) passed the decompressed path scan and Playwright trace checks. The phone gain-range summary still requires scrolling.
-
-Next, review the local diff and artifacts for acceptance. The measured scope remains one T4 timing process. The hardware follow-up is an independent repeat with clock telemetry and a matched RTX 2070 framework run.
