@@ -3,6 +3,7 @@
 import csv
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -67,6 +68,37 @@ def _fake_torch(registered_before=False, registered_after=True):
 
 
 class StandalonePlanAndCliTest(unittest.TestCase):
+    def test_missing_operator_is_distinct_from_dispatch_failure(self):
+        torch = _fake_torch(RuntimeError(f"operator {standalone.VLLM_OP_QUALIFIED} does not exist"),
+                            RuntimeError("dispatcher unavailable"))
+        self.assertFalse(standalone._has_cuda_kernel(torch))
+        with self.assertRaisesRegex(RuntimeError, "dispatcher unavailable"):
+            standalone._has_cuda_kernel(torch)
+
+    def test_live_loader_refuses_unpinned_source_before_import(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _fake_runner_module(root)
+            with patch.object(standalone, "load_module") as load:
+                with self.assertRaisesRegex(standalone.StandaloneGuardError, "pinned"):
+                    standalone.load_runner(root, require_pin=True)
+                load.assert_not_called()
+
+    def test_requires_cubin_inspector_and_default_batch_dispatch(self):
+        with patch.object(standalone.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(standalone.StandaloneGuardError, "cuobjdump is required"):
+                standalone._require_cuobjdump({"nvcc": "/cuda/bin/nvcc"})
+        with patch.dict(os.environ, {"VLLM_BATCH_INVARIANT": "1"}):
+            with self.assertRaisesRegex(standalone.StandaloneGuardError, "VLLM_BATCH_INVARIANT"):
+                standalone._assert_vllm_wheel_unused()
+
+    def test_summary_rejects_a_timed_arm_without_parity_in_both_modes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            summary = [{"case": 9, "method": standalone.ARM_NAME, "mode": "eager"}]
+            with self.assertRaisesRegex(standalone.StandaloneGuardError, "timing.*parity"):
+                standalone._validate_timed_cases(path, summary, [9])
+
     def test_print_plan_is_stdlib_only_and_distinguishes_sm89_source_build(self):
         probe = (
             "import runpy,sys; sys.modules['torch']=None; "
@@ -113,7 +145,7 @@ class StandalonePlanAndCliTest(unittest.TestCase):
             capture_output=True, text=True,
         )
         self.assertEqual(res.returncode, 2)
-        self.assertIn("lacks 'l4' target", res.stderr)
+        self.assertIn("does not match pinned L4 runner", res.stderr)
 
     def test_rejects_existing_output_and_invalid_cases(self):
         with tempfile.TemporaryDirectory() as existing:
@@ -287,7 +319,8 @@ class StandaloneBuildAndTimingTest(unittest.TestCase):
             vllm_check.smoke.return_value = [{"mode": "eager", "rounded_gate": True}, {"mode": "graph", "rounded_gate": True}]
 
             def fake_verified(case, identity, arms, eligibility, out, exclusions):
-                _append_jsonl_fixture(out / "parity.jsonl", [{"case": identity["case"], "method": standalone.ARM_NAME, "mode": "eager"}])
+                _append_jsonl_fixture(out / "parity.jsonl", [{"case": identity["case"], "method": standalone.ARM_NAME, "mode": mode}
+                                                           for mode in ("eager", "graph")])
                 return runner._verified_actions.return_value
 
             runner._verified_actions.side_effect = fake_verified
@@ -309,7 +342,7 @@ class StandaloneBuildAndTimingTest(unittest.TestCase):
                 csv_rows = list(csv.DictReader(stream))
             methods = {row["method"]: row["build_origin"] for row in csv_rows}
             self.assertEqual(methods["vllm_vendored_sm89"], "vendored_v0.20.1_source_sm89")
-            self.assertEqual(methods["candidate_vector"], "project_custom_sm89")
+            self.assertEqual(methods["candidate_vector"], f"project_custom_sm89@{standalone.EXPECTED_RUNNER_REV}")
             self.assertEqual(methods["torch_native"], "pytorch_runtime_native")
             self.assertNotIn("vllm_cuda", methods)
 
@@ -320,12 +353,7 @@ class StandaloneBuildAndTimingTest(unittest.TestCase):
             torch = _fake_torch(registered_before=False, registered_after=True)
             runner.require_device.return_value = (torch, {"name": "NVIDIA L4", "capability": [8, 9]})
             runner.custom_arms.return_value = {m: MagicMock() for m in runner.CUSTOM}
-            runner.run_timings.return_value = (
-                [{"case": 0, "mode": "eager", "method": standalone.ARM_NAME, "samples": 120,
-                  "unresolved": 0, "p50_us": 25.0, "p95_us": 30.0, "p99_us": 35.0,
-                  "estimated_interface_gb_s_at_p50": 1.6}],
-                [],
-            )
+            runner.run_timings.return_value = ([], [])
             output = tmp_path / "run10"
 
             def fake_build(argv, output=None, **_):
@@ -353,4 +381,5 @@ class StandaloneBuildAndTimingTest(unittest.TestCase):
             runner.run_timings.assert_called_once()
             self.assertEqual(runner.run_timings.call_args.kwargs, {"target": "l4", "storage": "float16"})
             self.assertEqual(receipt["selected_cases"], list(range(10)))
+            self.assertEqual(receipt["status"], "incomplete")
             self.assertEqual(receipt["arm_eligibility"][standalone.ARM_NAME]["status"], "excluded_all_shapes")

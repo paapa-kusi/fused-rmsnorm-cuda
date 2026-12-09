@@ -23,6 +23,11 @@ BUILD_NAME = "rmsnorm_vllm_0201_sm89"
 VLLM_OP_QUALIFIED = "rmsnorm_vllm_0201_sm75::fused_add_rms_norm"
 EXPECTED_RUNNER_REV = "b33a78f02777308d3da3570ac56cdcb0dba553e1"
 EXPECTED_RUNNER_SHA256 = "cbe22daa0154f0e839d0e4d4cee065bca0e2420b6537b4e71230d215318dbc2c"
+PINNED_RUNNER_SOURCES = {
+    "bench_roofline.py": EXPECTED_RUNNER_SHA256,
+    "kernel.cu": "a6b3efa1bf341a5cdb69b14f9b75c449625ee34e8576302f37248b0ab49f08e3",
+    "kernel_candidate.cu": "d9158c3c1a83b8193c1731ade5a1052514d17b707cdafe38a4c118b0ed0781c6",
+}
 DISTINCTION_NOTE = (
     "Separately labeled SM89 source build of vendored vLLM v0.20.1 CUDA kernels "
     "against the project's runtime PyTorch; distinct from vllm==0.20.1 wheel rows (vllm_cuda)."
@@ -66,16 +71,23 @@ def load_vllm_check():
     return load_module("vllm_rmsnorm_check", VENDOR_DIR / "check.py")
 
 
-def load_runner(runner_root):
+def load_runner(runner_root, *, require_pin=False):
     root = (runner_root or REPO_ROOT).resolve()
     runner_path = root / "production/bench_roofline.py"
     if not runner_path.is_file():
         raise StandaloneGuardError(f"Missing runner script: {runner_path}")
+    if require_pin:
+        for filename, digest in PINNED_RUNNER_SOURCES.items():
+            path = runner_path.with_name(filename)
+            if not path.is_file() or sha256(path) != digest:
+                raise StandaloneGuardError(f"{path} does not match pinned L4 runner {EXPECTED_RUNNER_REV}")
     runner = load_module("l4_bench_roofline", runner_path)
     if TARGET not in getattr(runner, "DEVICES", {}):
         raise StandaloneGuardError(
             f"{runner_path} lacks {TARGET!r} target; pass --runner-root pointing to {EXPECTED_RUNNER_REV}"
         )
+    if require_pin and runner.SHAPES != SHAPES:
+        raise StandaloneGuardError("Pinned L4 shape matrix differs")
     return root, runner, runner_path
 
 
@@ -160,15 +172,31 @@ def _repo_supports_l4():
 
 
 def _assert_vllm_wheel_unused():
+    if os.getenv("VLLM_BATCH_INVARIANT") not in (None, "0"):
+        raise StandaloneGuardError("VLLM_BATCH_INVARIANT must be unset or 0 for the matched vector arm")
     if "vllm" in sys.modules:
         raise StandaloneGuardError("vllm Python module must not be imported in standalone vendored runs")
 
 
-def _check_cuobjdump(binary, toolchain, output_dir, runner):
+def _has_cuda_kernel(torch):
+    try:
+        return torch._C._dispatch_has_kernel_for_dispatch_key(VLLM_OP_QUALIFIED, "CUDA")
+    except RuntimeError as error:
+        if str(error) == f"operator {VLLM_OP_QUALIFIED} does not exist":
+            return False
+        raise
+
+
+def _require_cuobjdump(toolchain):
     nvcc_dir = Path(toolchain["nvcc"]).parent
     tool = shutil.which("cuobjdump", path=str(nvcc_dir)) or shutil.which("cuobjdump")
     if not tool:
-        return None
+        raise StandaloneGuardError("cuobjdump is required to verify the SM89 binary")
+    return tool
+
+
+def _check_cuobjdump(binary, toolchain, output_dir, runner):
+    tool = _require_cuobjdump(toolchain)
     _, stdout = runner.command([tool, "--list-elf", str(binary)], output=output_dir / "cuobjdump-elf")
     elf_lines = [line.strip() for line in stdout.splitlines() if line.strip()]
     if any("sm_75" in line for line in elf_lines):
@@ -179,7 +207,7 @@ def _check_cuobjdump(binary, toolchain, output_dir, runner):
 
 
 def build_vllm_sm89(output, runner_root):
-    _, runner, _ = load_runner(runner_root)
+    _, runner, _ = load_runner(runner_root, require_pin=True)
     import torch
     from torch.utils.cpp_extension import include_paths, load
 
@@ -191,7 +219,7 @@ def build_vllm_sm89(output, runner_root):
     binding = VENDOR_DIR / "binding.cpp"
     binding_hash = sha256(binding)
     vllm_check._require_headers(include_paths())
-    if torch._C._dispatch_has_kernel_for_dispatch_key(VLLM_OP_QUALIFIED, "CUDA"):
+    if _has_cuda_kernel(torch):
         raise StandaloneGuardError(f"{VLLM_OP_QUALIFIED} is already registered before standalone build")
     build_dir = output / "vllm-vendored-sm89-build"
     build_dir.mkdir()
@@ -209,7 +237,7 @@ def build_vllm_sm89(output, runner_root):
     binary = Path(binary_path).resolve()
     if vllm_check.verify_sources() != hashes or sha256(binding) != binding_hash:
         raise StandaloneGuardError("Vendored vLLM sources changed during build")
-    if not torch._C._dispatch_has_kernel_for_dispatch_key(VLLM_OP_QUALIFIED, "CUDA"):
+    if not _has_cuda_kernel(torch):
         raise StandaloneGuardError(f"{VLLM_OP_QUALIFIED} has no CUDA kernel registered after build")
     if not callable(torch.ops.rmsnorm_vllm_0201_sm75.fused_add_rms_norm.default):
         raise StandaloneGuardError(f"{VLLM_OP_QUALIFIED} default overload is not callable")
@@ -258,10 +286,10 @@ def load_and_verify_vllm_sm89(torch, output, runner, vllm_check):
     if identity.get("build_name") != BUILD_NAME or binary.parent != build_dir or sha256(binary) != identity["binary_sha256"]:
         raise StandaloneGuardError("Standalone vendored vLLM SM89 binary provenance mismatch")
     _assert_vllm_wheel_unused()
-    if torch._C._dispatch_has_kernel_for_dispatch_key(VLLM_OP_QUALIFIED, "CUDA"):
+    if _has_cuda_kernel(torch):
         raise StandaloneGuardError(f"{VLLM_OP_QUALIFIED} is already registered before loading {binary}")
     torch.ops.load_library(str(binary))
-    if not torch._C._dispatch_has_kernel_for_dispatch_key(VLLM_OP_QUALIFIED, "CUDA"):
+    if not _has_cuda_kernel(torch):
         raise StandaloneGuardError(f"{VLLM_OP_QUALIFIED} has no registered CUDA kernel after loading {binary}")
     op = torch.ops.rmsnorm_vllm_0201_sm75.fused_add_rms_norm.default
     if not callable(op):
@@ -329,12 +357,23 @@ def _record_standalone_shape_eligibility(output, eligibility, exclusions, cases)
         arm["status"] = "excluded_all_shapes"
 
 
+def _validate_timed_cases(output, summary, cases):
+    path = output / "parity.jsonl"
+    records = path.read_text(encoding="utf-8").splitlines() if path.is_file() else ()
+    tested = {(row["case"], row["mode"]) for row in map(json.loads, records) if row["method"] == ARM_NAME}
+    timed = {(row["case"], row["mode"]) for row in summary if row["method"] == ARM_NAME}
+    complete = {(case, mode) for case in cases for mode in ("eager", "graph")}
+    if timed != tested or not timed <= complete:
+        raise StandaloneGuardError("vLLM timing coverage disagrees with parity coverage")
+    return timed == complete
+
+
 def _build_origin_label(method):
     if method == ARM_NAME:
         return "vendored_v0.20.1_source_sm89"
     if method == "torch_native":
         return "pytorch_runtime_native"
-    return "project_custom_sm89"
+    return f"project_custom_sm89@{EXPECTED_RUNNER_REV}"
 
 
 def _export_csvs(output, summary):
@@ -362,11 +401,12 @@ def _export_csvs(output, summary):
 
 
 def check_runtime(runner_root):
-    root, runner, runner_path = load_runner(runner_root)
+    root, runner, runner_path = load_runner(runner_root, require_pin=True)
     vllm_check = load_vllm_check()
     hashes = vendor_source_hashes(vllm_check)
     torch, device = runner.require_device(TARGET)
     toolchain = runner.require_toolchain(torch, target=TARGET)
+    _require_cuobjdump(toolchain)
     from torch.utils.cpp_extension import include_paths
 
     vllm_check._require_headers(include_paths())
@@ -413,7 +453,7 @@ def _build_extensions(output, root, runner, runner_path, env):
 
 
 def run_live(output, runner_root, cases):
-    root, runner, runner_path = load_runner(runner_root)
+    root, runner, runner_path = load_runner(runner_root, require_pin=True)
     vllm_check = load_vllm_check()
     output.mkdir()
     frozen_runner = runner.plan(TARGET, STORAGE)
@@ -456,9 +496,11 @@ def run_live(output, runner_root, cases):
         after = runner.telemetry(device, output / "nvidia-smi-after")
         if runner.source_hashes() != runner_hashes_before or vendor_source_hashes(vllm_check) != standalone_hashes_before:
             raise StandaloneGuardError("Benchmark or vendored vLLM sources changed while timing")
+        complete = _validate_timed_cases(output, summary, cases)
         _export_csvs(output, summary)
         receipt = {
-            "status": "completed", "protocol": PROTOCOL, "runner_protocol": frozen_runner["protocol"],
+            "status": "completed" if complete and not exclusions else "incomplete",
+            "protocol": PROTOCOL, "runner_protocol": frozen_runner["protocol"],
             "origin": "physical-run", "build_origin": "vendored_v0.20.1_source_sm89",
             "distinction": DISTINCTION_NOTE, "vllm_wheel_imported": False,
             "installed_vllm_wheel": installed_vllm_version(), "selected_cases": cases, "pid": os.getpid(),
@@ -516,7 +558,7 @@ def main(argv=None):
         else:
             result = standalone_plan(cases, args.runner_root)
         print(json.dumps(result, indent=2, allow_nan=False))
-        return 0
+        return {"incomplete": 4}.get(result.get("status"), 0)
     except StandaloneGuardError as error:
         print(f"runtime gate: {error}", file=sys.stderr)
         return 2
