@@ -26,7 +26,7 @@ All vLLM citations target the repository's pinned tag `v0.20.1` ([`bench/third_p
 **Where the pinned implementation stops.**
 1. **Existing primitive.** Calling a single CUDA kernel for `RMSNorm + residual + dynamic per-token int8` already exists in [`fused_layernorm_dynamic_per_token_quant.cu`](https://github.com/vllm-project/vllm/blob/132765e3560659ff63ebd236203672e991b70e08/csrc/quantization/fused_kernels/fused_layernorm_dynamic_per_token_quant.cu#L136-L198) and contains a Turing-compatible INT8 conversion (`cvt.rni.sat.s8.f32` in [`quant_conversions.cuh#L35`](https://github.com/vllm-project/vllm/blob/132765e3560659ff63ebd236203672e991b70e08/csrc/quantization/fused_kernels/quant_conversions.cuh#L35) is native Turing PTX).
 2. **Candidate gap in the pinned source path.**
-   - `rms_norm_dynamic_per_token_quant_vec` performs **3 passes** over `(input, residual)` (`compute_rms`, `compute_dynamic_per_token_scales`, `norm_and_quant`) using 64-bit `vec4_t<__half>` loads (`8 B`) and launches `min(hidden_size, 1024)` = `1024` threads/block (`1` block/SM max on SM75), trading `4N` avoided `y_norm` traffic for `+8N` redundant `(x, r)` reads in the logical access model. Block-local repeated accesses can hit cache.
+   - `rms_norm_dynamic_per_token_quant_vec` performs **3 passes** over `(input, residual)` (`compute_rms`, `compute_dynamic_per_token_scales`, `norm_and_quant`) using 64-bit `vec4_t<__half>` loads (`8 B`) and launches `min(hidden_size, 1024)` = `1024` threads/block (`1` block/SM max on SM75), replacing `2N` of normalized-output writes, `4N` of quantizer reads and `2N` of residual rereads with `8N` of extra `(x, r)` reads, tying at `15N` logical activation bytes. Block-local repeated accesses can hit cache.
    - Its rounding and scale arithmetic disagree with vLLM's active unfused composite (`fused_add_rms_norm` + `dynamic_scaled_int8_quant`) on three independent mechanisms proven in Section 2.
 
 ---
@@ -73,7 +73,7 @@ Let `x, r, w` be FP16 row inputs and `inv = rsqrtf(mean(s^2) + eps)`.
 
 ---
 
-## 3. Physically Defensible Interface-vs-DRAM Bound (`4096 × 8192`, Tesla T4)
+## 3. Logical access accounting and archived DRAM baseline (`4096 × 8192`, Tesla T4)
 
 Workload: `M = 4096`, `K = 8192`, `N = 33,554,432` elements, FP16 inputs.
 - Tensor sizes: `x` = `2N = 67,108,864 B` (`64.00 MiB`), `r` = `2N = 67,108,864 B` (`64.00 MiB`), `y_norm` (if materialized) = `2N = 67,108,864 B`, `q` = `1N = 33,554,432 B` (`32.00 MiB`), `w` = `2K = 16,384 B` (`16 KiB`), `scales` = `4M = 16,384 B` (`16 KiB`).
@@ -113,7 +113,7 @@ SM75 limits ([`ncu-export-candidate_vector.csv`](../../evidence/tesla-t4-colab-2
 
 ### GEMM Consumer Boundary (`cutlass_scaled_mm_sm75`)
 
-- **Constraint for the existing tiled W8A8 INT8 consumer.** Both `inv_rms` and `absmax_m = max_k |y_{m,k}|` depend on the entire `K`-dimension (`4096` or `8192`) of token `m` before the first `K`-tile (`TileShape<128,128,64>`, [`scaled_mm_c2x_sm75_dispatch.cuh#L22`](https://github.com/vllm-project/vllm/blob/132765e3560659ff63ebd236203672e991b70e08/csrc/libtorch_stable/quantization/w8a8/cutlass/scaled_mm_c2x_sm75_dispatch.cuh#L22)) can execute `mma.sync.aligned.m8n8k16.row.col.s32.s8.s8.s32`. Because each `N`-tile CTA (`N_tile = 128`) consumes the same quantized row `m`, fusing norm+quant into the GEMM prologue would replicate the full `K`-row norm+quant read traffic `ceil(N / 128)` times (`32×` at `N=4096`).
+- **Constraint for the existing tiled W8A8 INT8 consumer.** Both `inv_rms` and `absmax_m = max_k |y_{m,k}|` depend on the entire `K`-dimension (`4096` or `8192`) of token `m` before the first `K`-tile (`TileShape<128,128,64>`, [`scaled_mm_c2x_sm75_dispatch.cuh#L22`](https://github.com/vllm-project/vllm/blob/132765e3560659ff63ebd236203672e991b70e08/csrc/libtorch_stable/quantization/w8a8/cutlass/scaled_mm_c2x_sm75_dispatch.cuh#L22)) can execute `mma.sync.aligned.m8n8k16.row.col.s32.s8.s8.s32`. Because each output-channel tile (`N_tile = 128`) consumes the same quantized row `m`, fusing norm+quant into the GEMM prologue would replicate the full `K`-row norm+quant read traffic `ceil(N_out / 128)` times (`32×` at output width `N_out=4096`).
 - **Consumer ABI boundary:** `cutlass_scaled_mm_sm75` ([`scaled_mm_c2x.cu#L40-L60`](https://github.com/vllm-project/vllm/blob/132765e3560659ff63ebd236203672e991b70e08/csrc/libtorch_stable/quantization/w8a8/cutlass/scaled_mm_c2x.cu#L40-L60), [`scaled_mm_epilogues_c2x.hpp#L98-L100`](https://github.com/vllm-project/vllm/blob/132765e3560659ff63ebd236203672e991b70e08/csrc/libtorch_stable/cutlass_extensions/epilogue/scaled_mm_epilogues_c2x.hpp#L98-L100)) requires contiguous `A: int8[M, K]` (`16`-byte aligned, `K % 16 == 0`) and `a_scales: float[M, 1]`, dequantizing `D = (a_scales * b_scales) * (A_q @ B_q)` inside the GEMM epilogue. Emitting `(q, scales)` directly from the RMSNorm epilogue satisfies this ABI with zero glue kernels or layout transposes.
 
 ---

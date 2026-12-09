@@ -2,6 +2,8 @@
 
 Baseline `0db00ec81e6002cf3e147d157710a9ae5e9f820d`, the merged standalone vLLM build release. Each lane uses a separate local `research/*` worktree. The [pinned research-depth skill](https://github.com/vtrivedy/skills/blob/0bfbf8cbc5f4f3d91c00c9a6d037879c20c8265b/skills/research-depth/SKILL.md) requires one question, a concrete boundary in prior work, and a test that can falsify the proposed advance.
 
+Thread links are internal provenance references. The checks and artifacts in this directory are available to public readers.
+
 ## Research launches
 
 - `deterministic-backward` uses `claudeAgent/claude-sonnet-5-5`. Thread ID `mcp:launch:524d96af5b79978f8b781dccf83c670e230a8b5eba6837ec3a979ace225dd233`, run ID `run:thread:mcp%3Alaunch%3A524d96af5b79978f8b781dccf83c670e230a8b5eba6837ec3a979ace225dd233:ordinal:1`. [CUDA PhD | Backward at the roofline](t3-thread://v2/f063e254-81ca-447d-a5bc-967c0f5354b8/mcp:launch:524d96af5b79978f8b781dccf83c670e230a8b5eba6837ec3a979ace225dd233)
@@ -21,3 +23,5 @@ Each reviewer used a different provider from the lane author and independently c
 - Deterministic backward author result `568b01bab90bb794fb22ab4319bc6a21b7c55384`. Antigravity Gemini 4 Hydrogen independently reproduced the raw L4 quantiles, 0.908× paired ratio, 119 of 120 slower rounds, CUDA source structure, and prior art. It requested changes to the claimed hot-cache performance bound, the QuACK program count, and source details. The synthesis qualifies the traffic model and inferred launches, adds the 116-program sensitivity, and corrects the Liger allocation and PyTorch gamma tile. [Falsify the deterministic backward roofline finding](t3-thread://v2/f063e254-81ca-447d-a5bc-967c0f5354b8/thread:delegated-task:command%3Amcp%3A56bc469d-8c52-497d-9fdc-64f4812bb8d1%3Adelegate-task%3A28eeae61-f267-49d9-b419-dc29d2167bc5)
 
 The coordinator reran the crossover replay, the backward receipt recomputation including both tile counts, and the INT8 arithmetic witnesses after addressing the peer findings. All work remains local and no additional hardware was allocated.
+
+Claude Sonnet 5.5 independently reran the decisive checks on `41b265f` and approved the research diff. The final wording edits reconcile the INT8 activation-byte summary and distinguish GEMM output width from the element count.
