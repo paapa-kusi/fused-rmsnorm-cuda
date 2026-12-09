@@ -17,6 +17,20 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("estimated_logical_bytes_per_call", first)
         self.assertIn("1,1,fused,10,1.45,24\n", first)
 
+    def test_external_capture_errors_hide_local_paths_and_bound_reads(self):
+        with tempfile.TemporaryDirectory() as directory:
+            timing = Path(directory) / "timing.csv"
+            meta = Path(directory) / "metadata.txt"
+            command = [sys.executable, "app.py", "validate", str(timing), "--metadata", str(meta)]
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stderr, "error: unable to read capture input\n")
+            timing.write_bytes(b"x" * (256 * 1024 + 1))
+            meta.write_text("")
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stderr, "error: timing CSV exceeds the capture size limit\n")
+
     def test_raw_files_and_rejections(self):
         # Fabricated device metadata and timings for CLI validation only.
         metadata = {

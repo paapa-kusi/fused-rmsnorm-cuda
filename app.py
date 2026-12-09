@@ -16,6 +16,8 @@ HEADER = ["rows", "width", "repeat", "order", "path", "us_per_call"]
 SHAPES = [(rows, width) for rows in (1, 16, 256) for width in (1, 255, 1024, 4097)]
 ROUNDS = 10
 CALLS_PER_SAMPLE = 100
+MAX_TIMING_BYTES = 256 * 1024
+MAX_METADATA_BYTES = 16 * 1024
 # The harness converts a finite binary32 event time in milliseconds to µs/call.
 MAX_US_PER_CALL = float.fromhex("0x1.fffffep127") * 1000 / CALLS_PER_SAMPLE
 PATHS = ("unfused", "fused")
@@ -116,9 +118,17 @@ def write_report(samples, metadata=None):
 
 
 
+def read_capture_input(path, limit, label):
+    with path.open("rb") as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError(f"{label} exceeds the capture size limit")
+    return data
+
+
 def load_run(timing_file, metadata_file):
-    raw = timing_file.read_bytes()
-    sidecar = metadata_file.read_bytes()
+    raw = read_capture_input(timing_file, MAX_TIMING_BYTES, "timing CSV")
+    sidecar = read_capture_input(metadata_file, MAX_METADATA_BYTES, "metadata")
     samples = read_samples(io.StringIO(raw.decode("utf-8"), newline=""))
     metadata = read_metadata(io.StringIO(sidecar.decode("utf-8")))
     return samples, metadata, sha256(raw).hexdigest(), sha256(sidecar).hexdigest()
@@ -208,7 +218,13 @@ def main(argv=None):
             first = load_run(args.csv_a, args.metadata_a)
             second = load_run(args.csv_b, args.metadata_b)
             print(json.dumps(compare_runs(first, second), indent=2, allow_nan=False))
-    except (OSError, ValueError, csv.Error) as error:
+    except OSError:
+        print("error: unable to read capture input", file=sys.stderr)
+        return 1
+    except UnicodeError:
+        print("error: capture input must be UTF-8", file=sys.stderr)
+        return 1
+    except (ValueError, csv.Error) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     return 0

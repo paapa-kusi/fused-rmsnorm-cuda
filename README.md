@@ -21,7 +21,7 @@ Transformer inference repeats residual addition and normalization across layers 
 
 ## Install and use
 
-From a fresh clone, install into your PyTorch environment.
+From a fresh clone, install into an environment with PyTorch 2.13 or newer (below 3.0). Archived captures retain their original environments.
 
 ```sh
 python -m pip install .
