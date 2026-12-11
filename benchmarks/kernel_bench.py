@@ -87,12 +87,13 @@ def bench_shape(torch, methods, inplace, rows, hidden, dtype, rounds, seed):
         check(torch, name, y, s, expect, dtype)
         runners[name] = lambda fn=fn: fn(x, r, w)
         graphs[name] = capture(torch, fn, (x, r, w))
-    for name, fn in inplace.items():  # in-place: measured without clone traffic; checked once on clones
+    for name, fn in inplace.items():  # in-place ops get private buffers: they overwrite their inputs every call
         xc, rc = x.clone(), r.clone()
         fn(xc, rc, w, EPS)
         check(torch, name, xc, rc, expect, dtype)
-        runners[name] = lambda fn=fn: fn(x, r, w, EPS)
-        graphs[name] = capture(torch, lambda a, b, c, fn=fn: fn(a, b, c, EPS), (x, r, w))
+        xp, rp = x.clone(), r.clone()
+        runners[name] = lambda fn=fn, xp=xp, rp=rp: fn(xp, rp, w, EPS)
+        graphs[name] = capture(torch, lambda a, b, c, fn=fn: fn(a, b, c, EPS), (xp, rp, w))
     for name, (graph, out) in graphs.items():  # replay output must equal the oracle too (fresh inputs)
         if name in inplace:
             continue
