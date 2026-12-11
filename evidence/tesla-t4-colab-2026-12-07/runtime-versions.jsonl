@@ -1,1 +1,0 @@
-{"torch": "2.14.1+cu130", "triton": "3.8.0", "ninja": "1.13.2", "liger-kernel": "0.8.6", "fused-rmsnorm-cuda": "0.1.0"}

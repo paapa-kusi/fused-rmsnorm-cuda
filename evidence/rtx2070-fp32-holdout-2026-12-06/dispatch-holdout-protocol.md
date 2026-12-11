@@ -1,6 +1,0 @@
-# Frozen FP32 dispatch holdout
-
-Written before collecting these holdout timings. Hardware RTX 2070, SM 7.5, same FP32 project kernel definitions and NVRTC harness as runs 2027–2029.
-Rule: eager → fused; CUDA Graph with fewer than 32 rows → split; CUDA Graph otherwise → fused. This heuristic comes from the preceding calibration and is not tuned on the holdout.
-Fresh shapes (rows × width): 3×3072, 12×4097, 24×3072, 48×4097, 96×3072, 64×2048. Windows Python process seeds 2141, 2142, 2143. 12 balanced-order pairs per shape-mode per process; 80 calls per arm. All shape/mode pairs retained. Compare the policy choice against always fused and always split using existing paired timing measurements. Evaluating branch choices from paired measurements does not measure selector overhead.
-Predeclared gate: graph only, median paired baseline/selected ratio must exceed 1.02 for both always-fixed baselines and no shape may have a median estimated regression beyond 3% versus either always-fixed baseline. Eager is reported separately and cannot rescue a graph failure. If the gate fails, no universal improvement claim; show where the heuristic helps and where it fails. Do not infer model-level performance.

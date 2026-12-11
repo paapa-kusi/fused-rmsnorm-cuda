@@ -1,1 +1,0 @@
-{"torch": "2.14.1+cu130", "cuda": "13.0", "devices": 1, "name": "Tesla T4", "capability": [7, 5]}
