@@ -39,6 +39,7 @@ def build_methods(torch, rms, workdir, arch):
                "liger": liger}
     inplace = {}
     if shutil.which("nvcc"):
+        sys.path.append(str(Path(__file__).resolve().parents[1]))  # after site-packages: the wheel keeps priority
         from benchmarks.third_party.vllm_rmsnorm.check import build
 
         version = subprocess.check_output(["nvcc", "--version"], text=True)
