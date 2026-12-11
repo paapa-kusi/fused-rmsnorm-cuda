@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <cstdlib>
 #include <cmath>
 #include <cstdint>
 #include <initializer_list>
@@ -271,7 +272,9 @@ bool vector_plan(const at::Tensor& x, const at::Tensor& w, Plan& plan, std::init
   for (int ppt : {1, 2, 4, kMaxPacksPerThread}) {
     if (ppt < min_ppt) continue;
     const int threads = ((packs + ppt - 1) / ppt + kWarp - 1) / kWarp * kWarp;
-    if (threads <= (ppt == kMaxPacksPerThread ? kMaxThreads : 512)) { plan = {ppt, std::max(threads, kWarp)}; return true; }
+    static const char* cap_env = std::getenv("RMSNORM_MAX_THREADS");  // TUNE-ONLY
+    const int cap = cap_env ? std::atoi(cap_env) : 512;
+    if (threads <= (ppt == kMaxPacksPerThread ? kMaxThreads : cap)) { plan = {ppt, std::max(threads, kWarp)}; return true; }
   }
   return false;
 }
