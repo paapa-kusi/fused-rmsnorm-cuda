@@ -260,7 +260,8 @@ void check_2d(const at::Tensor& x, const at::Tensor& w) {
 
 struct Plan { int ppt; int threads; };
 // Fewest packs per thread that keeps the block at <= 512 threads; widths beyond 8 packs * 512 use 1024.
-bool vector_plan(const at::Tensor& x, const at::Tensor& w, Plan& plan, std::initializer_list<const at::Tensor*> others) {
+bool vector_plan(const at::Tensor& x, const at::Tensor& w, Plan& plan, std::initializer_list<const at::Tensor*> others,
+                 int min_ppt = 1) {
   const auto d = x.scalar_type();
   if (d == at::kDouble) return false;
   const int elem = static_cast<int>(x.element_size()), v = 16 / elem, width = static_cast<int>(x.size(1));
@@ -268,6 +269,7 @@ bool vector_plan(const at::Tensor& x, const at::Tensor& w, Plan& plan, std::init
   for (auto* t : others) if (t != nullptr && t->defined() && !aligned16(*t)) return false;
   const int packs = width / v;
   for (int ppt : {1, 2, 4, kMaxPacksPerThread}) {
+    if (ppt < min_ppt) continue;
     const int threads = ((packs + ppt - 1) / ppt + kWarp - 1) / kWarp * kWarp;
     if (threads <= (ppt == kMaxPacksPerThread ? kMaxThreads : 512)) { plan = {ppt, std::max(threads, kWarp)}; return true; }
   }
@@ -349,16 +351,17 @@ std::tuple<at::Tensor, at::Tensor> rms_norm_fwd(const at::Tensor& x, const at::T
 }
 
 template <typename T, bool kDr, bool kGamma>
-void launch_bwd_vec(const at::Tensor& s, const at::Tensor& inv, const at::Tensor& w, const at::Tensor& dy,
+bool launch_bwd_vec(const at::Tensor& s, const at::Tensor& inv, const at::Tensor& w, const at::Tensor& dy,
                     const at::Tensor& dr, at::Tensor& ds, at::Tensor& dgamma, const Plan& plan, cudaStream_t stream) {
   const int rows = static_cast<int>(s.size(0)), width = static_cast<int>(s.size(1));
-  auto go = [&](auto ppt_tag) {
+  auto go = [&](auto ppt_tag) -> bool {
     constexpr int PPT = decltype(ppt_tag)::value;
     auto kernel = bwd_vec<T, PPT, kDr, kGamma>;
     int active = 0;
     C10_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&active, kernel, plan.threads, 0));
+    if (active == 0) return false;  // too many registers for this block size: caller retries with fewer threads
     // Grid depends only on rows, the device and the kernel: repeated calls reduce identically.
-    const int max_grid = std::max(1, active) * at::cuda::getCurrentDeviceProperties()->multiProcessorCount;
+    const int max_grid = active * at::cuda::getCurrentDeviceProperties()->multiProcessorCount;
     const int per_block = (rows + max_grid - 1) / max_grid;
     const int grid = (rows + per_block - 1) / per_block;
     at::Tensor partials;
@@ -372,12 +375,13 @@ void launch_bwd_vec(const at::Tensor& s, const at::Tensor& inv, const at::Tensor
                                                                        dgamma.data_ptr<T>());
       C10_CUDA_KERNEL_LAUNCH_CHECK();
     }
+    return true;
   };
   switch (plan.ppt) {
-    case 1: go(std::integral_constant<int, 1>{}); break;
-    case 2: go(std::integral_constant<int, 2>{}); break;
-    case 4: go(std::integral_constant<int, 4>{}); break;
-    default: go(std::integral_constant<int, 8>{}); break;
+    case 1: return go(std::integral_constant<int, 1>{});
+    case 2: return go(std::integral_constant<int, 2>{});
+    case 4: return go(std::integral_constant<int, 4>{});
+    default: return go(std::integral_constant<int, 8>{});
   }
 }
 
@@ -388,15 +392,13 @@ void launch_bwd(const at::Tensor& s, const at::Tensor& inv, const at::Tensor& w,
   const bool has_dr = dr.defined();
   Plan plan;
   if constexpr (!std::is_same_v<T, double>) {
-    if (vector_plan(s, w, plan, {&dy, &dr, &ds})) {
-      if (has_dr) {
-        need_gamma ? launch_bwd_vec<T, true, true>(s, inv, w, dy, dr, ds, dgamma, plan, stream)
-                   : launch_bwd_vec<T, true, false>(s, inv, w, dy, dr, ds, dgamma, plan, stream);
-      } else {
-        need_gamma ? launch_bwd_vec<T, false, true>(s, inv, w, dy, dr, ds, dgamma, plan, stream)
-                   : launch_bwd_vec<T, false, false>(s, inv, w, dy, dr, ds, dgamma, plan, stream);
-      }
-      return;
+    for (int min_ppt = 1; min_ppt <= kMaxPacksPerThread && vector_plan(s, w, plan, {&dy, &dr, &ds}, min_ppt);
+         min_ppt = plan.ppt * 2) {
+      const bool ok = has_dr ? (need_gamma ? launch_bwd_vec<T, true, true>(s, inv, w, dy, dr, ds, dgamma, plan, stream)
+                                           : launch_bwd_vec<T, true, false>(s, inv, w, dy, dr, ds, dgamma, plan, stream))
+                             : (need_gamma ? launch_bwd_vec<T, false, true>(s, inv, w, dy, dr, ds, dgamma, plan, stream)
+                                           : launch_bwd_vec<T, false, false>(s, inv, w, dy, dr, ds, dgamma, plan, stream));
+      if (ok) return;
     }
   }
   using A = Acc<T>;

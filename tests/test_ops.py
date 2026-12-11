@@ -1,5 +1,4 @@
 """CPU reference semantics, autograd, fake-tensor/compile registration; CUDA parity when a GPU is present."""
-import sys
 import unittest
 
 import torch
@@ -53,7 +52,7 @@ class OpTest(unittest.TestCase):
         for t, a, b in zip(truth, torch_bf16, fused):
             self.assertLessEqual((b - t).abs().max().item(), (a - t).abs().max().item() * 1.5 + 1e-3)
 
-    @unittest.skipIf(sys.version_info >= (3, 13), "Dynamo needs Python < 3.13")
+    @unittest.skipUnless(torch.compiler.is_dynamo_supported(), "Dynamo unsupported on this Python")
     def test_fake_tensors_and_compile_graph(self):
         x, r, w = inputs(torch.float32)
         compiled = torch.compile(lambda a, b, c: frn.add_rms_norm(a, b, c), backend="aot_eager", fullgraph=True)
@@ -96,6 +95,53 @@ class OpTest(unittest.TestCase):
         first = grads()
         for later in (grads(), grads()):
             self.assertTrue(all(torch.equal(p, q) for p, q in zip(first, later)))
+
+    @unittest.skipUnless(CUDA, "needs a CUDA GPU")
+    def test_cuda_opcheck_compile_and_graph_capture(self):
+        for dtype in (torch.bfloat16, torch.float16, torch.float32):
+            x, r, w = [t.detach().cuda().requires_grad_() for t in inputs(dtype, rows=16, width=576)]
+            torch.library.opcheck(torch.ops.fused_rmsnorm.add_rms_norm, (x, r, w, 1e-6))
+            torch.library.opcheck(torch.ops.fused_rmsnorm.rms_norm, (x, w, 1e-6))
+
+        def step(a, b, c):
+            y, s = frn.add_rms_norm(a, b, c, 1e-6)
+            return (y.float() * s.float()).sum()
+
+        x, r, w = [t.detach().cuda().requires_grad_() for t in inputs(torch.bfloat16, rows=16, width=576)]
+        step(x, r, w).backward()
+        eager = [t.grad.clone() for t in (x, r, w)]
+        # fullgraph compile: any graph break raises
+        compiled = torch.compile(step, fullgraph=True)
+        for t in (x, r, w):
+            t.grad = None
+        compiled(x, r, w).backward()
+        for t, e in zip((x, r, w), eager):
+            torch.testing.assert_close(t.grad, e, rtol=0.05, atol=0.05)
+        # CUDA graph capture and replay of forward + backward
+        for t in (x, r, w):
+            t.grad = None
+        side = torch.cuda.Stream()
+        side.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(side):
+            step(x, r, w).backward()
+        torch.cuda.current_stream().wait_stream(side)
+        graph = torch.cuda.CUDAGraph()
+        for t in (x, r, w):
+            t.grad = None
+        with torch.cuda.graph(graph):
+            loss = step(x, r, w)
+            loss.backward()
+        x.copy_(torch.randn_like(x))
+        graph.replay()
+        torch.cuda.synchronize()
+        for t, e in zip((x, r, w), (x.grad.clone(), r.grad.clone(), w.grad.clone())):
+            self.assertTrue(torch.isfinite(e).all())
+        replayed = [t.grad.clone() for t in (x, r, w)]
+        for t in (x, r, w):
+            t.grad = None
+        step(x, r, w).backward()
+        for t, e in zip((x, r, w), replayed):
+            self.assertTrue(torch.equal(t.grad, e), "graph replay must match eager exactly")
 
 
 if __name__ == "__main__":
