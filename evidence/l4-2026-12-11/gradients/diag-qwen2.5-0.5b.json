@@ -1,0 +1,87 @@
+{
+ "model": "Qwen/Qwen2.5-0.5B",
+ "revision": "main",
+ "tokens": [
+  2,
+  512
+ ],
+ "kernel_isolation": {
+  "dx": {
+   "fused": {
+    "failing": 0,
+    "elements": 44957696,
+    "worst_err_over_bound": 0.49690964078890665
+   },
+   "stock": {
+    "failing": 813240,
+    "elements": 44957696,
+    "worst_err_over_bound": 56.69448777292236
+   }
+  },
+  "dgamma": {
+   "fused": {
+    "failing": 0,
+    "elements": 43904,
+    "worst_err_over_bound": 0.48733699232145117
+   },
+   "stock": {
+    "failing": 2780,
+    "elements": 43904,
+    "worst_err_over_bound": 13.830255001840959
+   }
+  },
+  "worst_dx": {
+   "norm": "rms_norm[3]",
+   "index": 156270,
+   "fp64": 0.0010261544336866934,
+   "stock_bf16": 0.0010223388671875,
+   "fused_bf16": 0.00102996826171875,
+   "fused_err_over_bound": 0.49690964078890665,
+   "stock_err_over_bound": 0.49713614840099085
+  },
+  "worst_dgamma": {
+   "norm": "post_attention_layernorm[20]",
+   "index": 490,
+   "fp64": -0.010712183014458816,
+   "stock_bf16": -0.0107421875,
+   "fused_bf16": -0.0107421875,
+   "fused_err_over_bound": 0.48733699232145117,
+   "stock_err_over_bound": 0.48733699232145117
+  },
+  "norm_calls": 49
+ },
+ "loss": {
+  "stock_bf16": 3.202388286590576,
+  "fused_bf16": 3.2021188735961914,
+  "fp64_truth": 3.201599359512329
+ },
+ "model_gradients": {
+  "post_attention_layernorm": {
+   "elements": 21504,
+   "stock_rms_err": 5.883158964927825e-05,
+   "fused_rms_err": 7.011932737913301e-05,
+   "stock_failing_4sigma": 132,
+   "fused_failing_4sigma": 192,
+   "rel_l2_stock": 0.06974759330804041,
+   "rel_l2_fused": 0.08312973282259616
+  },
+  "input_layernorm": {
+   "elements": 21504,
+   "stock_rms_err": 0.00017264705870199696,
+   "fused_rms_err": 0.00018688935612602017,
+   "stock_failing_4sigma": 350,
+   "fused_failing_4sigma": 350,
+   "rel_l2_stock": 0.09568623761327187,
+   "rel_l2_fused": 0.10357975092140345
+  },
+  "model.norm": {
+   "elements": 896,
+   "stock_rms_err": 1.1884869241041476e-05,
+   "fused_rms_err": 8.0540125581226e-06,
+   "stock_failing_4sigma": 2,
+   "fused_failing_4sigma": 2,
+   "rel_l2_stock": 0.030386805020769646,
+   "rel_l2_fused": 0.020592208822404784
+  }
+ }
+}

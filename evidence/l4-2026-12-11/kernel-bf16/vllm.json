@@ -30,6 +30,6 @@
     "-Xptxas=-v"
   ],
   "batch_invariant_env": null,
-  "binary": "/content/out/kb_bf16/vllm-build/rmsnorm_vllm_0201_sm89.so",
-  "binary_sha256": "5f6df79418304e6ebe7f5ba3ad47f122926d695e046b02fe6fdf7b2d2eaf1985"
+  "binary": "/content/out/final/kb_bf16/vllm-build/rmsnorm_vllm_0201_sm89.so",
+  "binary_sha256": "93637e53fc22109c71edf78b84c19a74eaa7655b32f7c042de9d3a9c9eb3dc99"
 }

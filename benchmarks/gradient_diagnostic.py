@@ -8,9 +8,9 @@ measure each against an FP64 evaluation of the same function:
 Errors are in BF16 ULPs of the FP64 value, for dX (+ residual gradient) and dgamma, with the worst element's layer,
 index and all three values.
 
-Part 2 (whole model). Same weights and batch through stock BF16, patched BF16 and an FP64 model holding the same
-BF16 values; norm-weight gradient error vs the FP64 model, counted with one yardstick for both arms
-(an element fails if its error exceeds 4x the RMS error of the stock arm over that group).
+Part 2 (whole model). Same weights and several different real batches through stock BF16, patched BF16 and an
+FP64 model holding the same BF16 values; norm-weight gradient error vs the FP64 model, counted with one yardstick
+for both arms (an element fails if its error exceeds 4x the RMS error of the stock arm over that group).
 
 Writes diagnostic.json and prints the headline counts.
 """
@@ -126,6 +126,7 @@ def main():
     p.add_argument("--revision", default=MODEL_REV)
     p.add_argument("--batch", type=int, default=4)
     p.add_argument("--seq", type=int, default=512)
+    p.add_argument("--batches", type=int, default=8, help="distinct real batches for the whole-model comparison")
     a = p.parse_args()
 
     import torch
@@ -176,28 +177,35 @@ def main():
     report["kernel_isolation"] = summarize(torch, iso)
     report["kernel_isolation"]["norm_calls"] = len(records)
 
-    # ---- part 2: whole-model norm-weight gradients against FP64 truth
-    def run(model):
+    # ---- part 2: whole-model norm-weight gradients against FP64 truth, over several different real batches
+    stock, truth = load(torch.bfloat16), load(torch.bfloat16).double()
+    all_ids = real_tokens(tok, a.batch * a.seq * a.batches).view(a.batches, a.batch, a.seq).cuda()
+
+    def run(model, batch):
         model.zero_grad(set_to_none=True)
-        loss = model(input_ids=ids, labels=ids).loss
+        loss = model(input_ids=batch, labels=batch).loss
         loss.backward()
         return loss.item(), {n: q.grad.detach().double().cpu() for n, q in model.named_parameters() if "norm" in n}
 
-    loss_s, g_s = run(load(torch.bfloat16))
-    loss_f, g_f = run(fused)
-    loss_t, g_t = run(load(torch.bfloat16).double())
-    report["loss"] = {"stock_bf16": loss_s, "fused_bf16": loss_f, "fp64_truth": loss_t}
-    report["model_gradients"] = {}
-    for group in ("post_attention_layernorm", "input_layernorm", "model.norm"):
-        names = [n for n in g_t if group in n and (group != "model.norm" or n == "model.norm.weight")]
-        t, s, f = (torch.cat([g[n] for n in names]) for g in (g_t, g_s, g_f))
-        sigma = (s - t).pow(2).mean().sqrt()
-        report["model_gradients"][group] = {
-            "elements": t.numel(), "stock_rms_err": sigma.item(), "fused_rms_err": (f - t).pow(2).mean().sqrt().item(),
-            "stock_failing_4sigma": int(((s - t).abs() > 4 * sigma).sum()),
-            "fused_failing_4sigma": int(((f - t).abs() > 4 * sigma).sum()),
-            "rel_l2_stock": (torch.linalg.norm(s - t) / torch.linalg.norm(t)).item(),
-            "rel_l2_fused": (torch.linalg.norm(f - t) / torch.linalg.norm(t)).item()}
+    per_batch = []
+    for batch in all_ids:
+        (loss_s, g_s), (loss_f, g_f), (loss_t, g_t) = run(stock, batch), run(fused, batch), run(truth, batch)
+        row = {"loss": {"stock_bf16": loss_s, "fused_bf16": loss_f, "fp64_truth": loss_t}}
+        for group in ("post_attention_layernorm", "input_layernorm", "model.norm"):
+            names = [n for n in g_t if group in n and (group != "model.norm" or n == "model.norm.weight")]
+            t, s, f = (torch.cat([g[n] for n in names]) for g in (g_t, g_s, g_f))
+            sigma = (s - t).pow(2).mean().sqrt()
+            row[group] = {
+                "elements": t.numel(), "stock_failing_4sigma": int(((s - t).abs() > 4 * sigma).sum()),
+                "fused_failing_4sigma": int(((f - t).abs() > 4 * sigma).sum()),
+                "rel_l2_stock": (torch.linalg.norm(s - t) / torch.linalg.norm(t)).item(),
+                "rel_l2_fused": (torch.linalg.norm(f - t) / torch.linalg.norm(t)).item()}
+        per_batch.append(row)
+    report["model_gradients_per_batch"] = per_batch
+    mean = lambda g, k: sum(r[g][k] for r in per_batch) / len(per_batch)
+    report["model_gradients_mean"] = {g: {k: mean(g, k) for k in ("rel_l2_stock", "rel_l2_fused", "stock_failing_4sigma",
+                                                                  "fused_failing_4sigma")}
+                                      for g in ("post_attention_layernorm", "input_layernorm", "model.norm")}
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(json.dumps(report, indent=1))
     print(json.dumps(report, indent=1))
