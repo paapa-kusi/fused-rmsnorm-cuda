@@ -20,11 +20,12 @@ from types import MethodType
 
 import torch
 
-__all__ = ("add_rms_norm", "rms_norm", "patch_rms_norm", "load_cuda")
+__all__ = ("add_rms_norm", "add_rms_norm_", "rms_norm", "patch_rms_norm", "load_cuda")
 
 _LIB = torch.library.Library("fused_rmsnorm", "DEF")
 _LIB.define("add_rms_norm(Tensor x, Tensor residual, Tensor weight, float eps) -> (Tensor, Tensor, Tensor)")
 _LIB.define("rms_norm(Tensor x, Tensor weight, float eps) -> (Tensor, Tensor)")
+_LIB.define("add_rms_norm_(Tensor(a!) x, Tensor(b!) residual, Tensor weight, float eps) -> ()")
 _LIB.define("backward(Tensor s, Tensor inv, Tensor weight, Tensor dy, Tensor? dr, bool need_gamma)"
             " -> (Tensor, Tensor)")
 
@@ -102,7 +103,14 @@ def _cpu_backward(s, inv, weight, dy, dr, need_gamma):
     return ds.to(s.dtype), dgamma
 
 
+def _cpu_add_rms_norm_(x, residual, weight, eps):
+    y, s, _ = _cpu_add_rms_norm(x, residual, weight, eps)
+    x.copy_(y)
+    residual.copy_(s)
+
+
 _LIB.impl("add_rms_norm", _cpu_add_rms_norm, "CPU")
+_LIB.impl("add_rms_norm_", _cpu_add_rms_norm_, "CPU")
 _LIB.impl("rms_norm", _cpu_rms_norm, "CPU")
 _LIB.impl("backward", _cpu_backward, "CPU")
 
@@ -120,7 +128,12 @@ def _cuda_backward(s, inv, weight, dy, dr, need_gamma):
     return load_cuda().rms_norm_bwd(s, inv, weight, dy, dr, need_gamma)
 
 
+def _cuda_add_rms_norm_(x, residual, weight, eps):
+    load_cuda().add_rms_norm_inplace(x, residual, weight, eps)
+
+
 _LIB.impl("add_rms_norm", _cuda_add_rms_norm, "CUDA")
+_LIB.impl("add_rms_norm_", _cuda_add_rms_norm_, "CUDA")
 _LIB.impl("rms_norm", _cuda_rms_norm, "CUDA")
 _LIB.impl("backward", _cuda_backward, "CUDA")
 
@@ -134,6 +147,11 @@ def _inv_like(x):
 def _fake_add_rms_norm(x, residual, weight, eps):
     _check(x, weight, eps, residual)
     return torch.empty_like(x), torch.empty_like(x), _inv_like(x)
+
+
+@torch.library.register_fake("fused_rmsnorm::add_rms_norm_")
+def _fake_add_rms_norm_(x, residual, weight, eps):
+    _check(x, weight, eps, residual)
 
 
 @torch.library.register_fake("fused_rmsnorm::rms_norm")
@@ -199,6 +217,14 @@ def add_rms_norm(x, residual, weight, eps=1e-6):
     residual = residual.reshape(x2.shape).to(x2.dtype).contiguous()
     y, s, _ = torch.ops.fused_rmsnorm.add_rms_norm(x2, residual, weight, eps)
     return y.view(shape), s.view(shape)
+
+
+def add_rms_norm_(x, residual, weight, eps=1e-6):
+    """Inference only, in place: x <- rmsnorm(x + residual) * weight and residual <- x + residual (the vLLM
+    contract). Contiguous 2-D tensors of one dtype; no autograd."""
+    if torch.is_grad_enabled() and (x.requires_grad or residual.requires_grad or weight.requires_grad):
+        raise RuntimeError("add_rms_norm_ has no autograd; use add_rms_norm or torch.no_grad()")
+    torch.ops.fused_rmsnorm.add_rms_norm_(x, residual, weight, eps)
 
 
 def rms_norm(x, weight, eps=1e-6):

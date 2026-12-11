@@ -37,7 +37,7 @@ def build_methods(torch, rms, workdir, arch):
 
     methods = {"ours": rms.add_rms_norm, "torch_eager": stock, "torch_compile": torch.compile(stock, fullgraph=True),
                "liger": liger}
-    inplace = {}
+    inplace = {"ours_inplace": rms.add_rms_norm_}
     if shutil.which("nvcc"):
         sys.path.append(str(Path(__file__).resolve().parents[1]))  # after site-packages: the wheel keeps priority
         from benchmarks.third_party.vllm_rmsnorm.check import build

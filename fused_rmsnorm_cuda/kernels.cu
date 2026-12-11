@@ -15,7 +15,6 @@
 
 #include <algorithm>
 #include <climits>
-#include <cstdlib>
 #include <cmath>
 #include <cstdint>
 #include <initializer_list>
@@ -65,9 +64,9 @@ __device__ __forceinline__ A rsqrt_acc(A v) {
 
 // ------------------------------------------------------------------ vectorized forward (one row per block)
 template <typename T, int PPT, bool kRes>
-__global__ void fwd_vec(const T* __restrict__ x, const T* __restrict__ res, const T* __restrict__ w,
-                        T* __restrict__ y, T* __restrict__ sum_out, float* __restrict__ inv_out, int width,
-                        float eps) {
+__global__ void fwd_vec(const T* x, const T* res, const T* __restrict__ w, T* y, T* sum_out,
+                        float* __restrict__ inv_out, int width, float eps) {
+  // x/res may alias y/sum_out (in-place variant): every thread reads then writes only its own packs.
   constexpr int V = 16 / sizeof(T);
   __shared__ float shared[kWarp];
   const int packs = width / V;
@@ -272,9 +271,7 @@ bool vector_plan(const at::Tensor& x, const at::Tensor& w, Plan& plan, std::init
   for (int ppt : {1, 2, 4, kMaxPacksPerThread}) {
     if (ppt < min_ppt) continue;
     const int threads = ((packs + ppt - 1) / ppt + kWarp - 1) / kWarp * kWarp;
-    static const char* cap_env = std::getenv("RMSNORM_MAX_THREADS");  // TUNE-ONLY
-    const int cap = cap_env ? std::atoi(cap_env) : 512;
-    if (threads <= (ppt == kMaxPacksPerThread ? kMaxThreads : cap)) { plan = {ppt, std::max(threads, kWarp)}; return true; }
+    if (threads <= (ppt == kMaxPacksPerThread ? kMaxThreads : 512)) { plan = {ppt, std::max(threads, kWarp)}; return true; }
   }
   return false;
 }
@@ -339,6 +336,21 @@ std::tuple<at::Tensor, at::Tensor, at::Tensor> add_rms_norm_fwd(const at::Tensor
     launch_forward<scalar_t, true>(x, residual, weight, y, s, inv, eps, stream_of(x));
   });
   return {y, s, inv};
+}
+
+// In-place inference variant: x <- rmsnorm(x + residual) * weight, residual <- x + residual. No autograd.
+void add_rms_norm_inplace(at::Tensor& x, at::Tensor& residual, const at::Tensor& weight, double eps) {
+  check_2d(x, weight);
+  TORCH_CHECK(residual.sizes() == x.sizes() && residual.scalar_type() == x.scalar_type() &&
+                  residual.device() == x.device() && residual.is_contiguous(),
+              "residual must match x");
+  TORCH_CHECK(std::isfinite(eps) && eps > 0, "invalid epsilon");
+  TORCH_CHECK(x.data_ptr() != residual.data_ptr(), "x and residual must be distinct buffers");
+  const c10::cuda::CUDAGuard guard(x.device());
+  auto inv = inverse_for(x);
+  DISPATCH_T(x.scalar_type(), "add_rms_norm_", [&] {
+    launch_forward<scalar_t, true>(x, residual, weight, x, residual, inv, eps, stream_of(x));
+  });
 }
 
 std::tuple<at::Tensor, at::Tensor> rms_norm_fwd(const at::Tensor& x, const at::Tensor& weight, double eps) {
@@ -447,6 +459,7 @@ std::tuple<at::Tensor, at::Tensor> rms_norm_bwd(const at::Tensor& s, const at::T
 
 PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
   m.def("add_rms_norm_fwd", &add_rms_norm_fwd);
+  m.def("add_rms_norm_inplace", &add_rms_norm_inplace);
   m.def("rms_norm_fwd", &rms_norm_fwd);
   m.def("rms_norm_bwd", &rms_norm_bwd);
 }

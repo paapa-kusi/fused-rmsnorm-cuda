@@ -42,6 +42,17 @@ class OpTest(unittest.TestCase):
             ry, rs = hf_reference(x, r, w, 1e-6)
             self.assertTrue(torch.equal(s, rs) and torch.equal(y, ry), dtype)
 
+    def test_inplace_matches_out_of_place(self):
+        devices = ["cpu"] + (["cuda"] if CUDA else [])
+        for device in devices:
+            for dtype in (torch.float32, torch.bfloat16, torch.float16):
+                for width in (40, 576, 4096, 8200):
+                    x, r, w = [t.detach().to(device) for t in inputs(dtype, rows=5, width=width, grad=False)]
+                    y, s = frn.add_rms_norm(x, r, w, 1e-6)
+                    x2, r2 = x.clone(), r.clone()
+                    frn.add_rms_norm_(x2, r2, w, 1e-6)
+                    self.assertTrue(torch.equal(x2, y) and torch.equal(r2, s), (device, dtype, width))
+
     def test_gradcheck_fp64(self):
         x, r, w = inputs(torch.float64)
         self.assertTrue(torch.autograd.gradcheck(lambda *a: frn.add_rms_norm(*a), (x, r, w)))
