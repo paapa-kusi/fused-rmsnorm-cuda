@@ -142,12 +142,13 @@ class OpTest(unittest.TestCase):
         with torch.cuda.graph(graph):
             loss = step(x, r, w)
             loss.backward()
-        x.copy_(torch.randn_like(x))
+        with torch.no_grad():
+            x.copy_(torch.randn_like(x))
         graph.replay()
         torch.cuda.synchronize()
-        for t, e in zip((x, r, w), (x.grad.clone(), r.grad.clone(), w.grad.clone())):
-            self.assertTrue(torch.isfinite(e).all())
         replayed = [t.grad.clone() for t in (x, r, w)]
+        self.assertTrue(all(torch.isfinite(e).all() for e in replayed))
+        grads = [t.grad for t in (x, r, w)]
         for t in (x, r, w):
             t.grad = None
         step(x, r, w).backward()

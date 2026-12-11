@@ -185,18 +185,19 @@ torch.library.register_autograd("fused_rmsnorm::rms_norm", _norm_backward, setup
 
 
 # ------------------------------------------------------------------ public API
-def _prepare(x, weight):
+def _prepare(x, weight, dtype=None):
     shape = x.shape
-    x2 = x.reshape(-1, shape[-1]).contiguous()
-    if weight.dtype != x.dtype:  # e.g. FP32 master weights under autocast; autograd casts dgamma back
-        weight = weight.to(x.dtype)
-    return shape, x2, weight
+    dtype = dtype or x.dtype
+    # Mixed dtypes (e.g. FP32 residual stream with BF16 branch output under autocast) promote like PyTorch;
+    # FP32 master weights are cast to the activation dtype and autograd casts dgamma back.
+    return shape, x.reshape(-1, shape[-1]).to(dtype).contiguous(), weight.to(dtype)
 
 
 def add_rms_norm(x, residual, weight, eps=1e-6):
     """Return (rmsnorm(x + residual) * weight, x + residual). Last dim is normalized; first-order autograd."""
-    shape, x2, weight = _prepare(x, weight)
-    y, s, _ = torch.ops.fused_rmsnorm.add_rms_norm(x2, residual.reshape(x2.shape).to(x2.dtype).contiguous(), weight, eps)
+    shape, x2, weight = _prepare(x, weight, torch.promote_types(x.dtype, residual.dtype))
+    residual = residual.reshape(x2.shape).to(x2.dtype).contiguous()
+    y, s, _ = torch.ops.fused_rmsnorm.add_rms_norm(x2, residual, weight, eps)
     return y.view(shape), s.view(shape)
 
 
