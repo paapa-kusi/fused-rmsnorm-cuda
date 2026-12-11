@@ -1,23 +1,29 @@
-"""Norm-weight gradient accuracy of a real BF16 SmolLM2 model: stock PyTorch vs the installed wheel.
+"""Where does BF16 RMSNorm gradient error come from in a real model, and is the fused kernel part of it?
 
-The same BF16-rounded weights and the same real WikiText batch run through (a) a stock BF16 Hugging Face model,
-(b) the model patched with fused_rmsnorm_cuda.patch_rms_norm, and (c) an FP64 copy holding those exact BF16 values,
-which is the ground truth. Each arm's norm-weight gradient error is measured against (c), not against the other
-BF16 arm: two BF16 gradients can legitimately differ by far more than either differs from the truth.
+Part 1 (kernel isolation). Run the patched BF16 SmolLM2 on a real WikiText batch and capture, at every fused norm,
+the exact inputs and the incoming gradients. Re-run just that norm three ways on those identical tensors and
+measure each against an FP64 evaluation of the same function:
+    fused    fused_rmsnorm_cuda forward + backward
+    stock    the Hugging Face BF16 expression under PyTorch autograd (the control)
+Errors are in BF16 ULPs of the FP64 value, for dX (+ residual gradient) and dgamma, with the worst element's layer,
+index and all three values.
 
-Writes diagnostic.json with per-tensor errors, the worst elements (layer, index, all values, error in BF16 ULPs)
-and the pass/fail counts, and prints a summary.
+Part 2 (whole model). Same weights and batch through stock BF16, patched BF16 and an FP64 model holding the same
+BF16 values; norm-weight gradient error vs the FP64 model, counted with one yardstick for both arms
+(an element fails if its error exceeds 4x the RMS error of the stock arm over that group).
+
+Writes diagnostic.json and prints the headline counts.
 """
 
 import argparse
 import json
-import math
 from pathlib import Path
 
 MODEL = "HuggingFaceTB/SmolLM2-135M"
 MODEL_REV = "93efa2f097d58c2a74874c7e644dbc9b0cee75a2"
 DATA = "Salesforce/wikitext"
 DATA_REV = "b08601e04326c79dfdd32d625aee71d232d685c3"
+EPS = 1e-5
 
 
 def real_tokens(tokenizer, count):
@@ -29,21 +35,75 @@ def real_tokens(tokenizer, count):
     return tokenizer(text[: count * 8], return_tensors="pt").input_ids[0, :count]
 
 
-def bf16_ulp(torch, value):
-    """Spacing of BF16 numbers around |value| (7 explicit mantissa bits)."""
-    exponent = torch.floor(torch.log2(value.abs().clamp_min(1e-30)))
-    return 2.0 ** (exponent - 7)
+def ulps(torch, error, truth):
+    """|error| in units of the BF16 spacing at |truth| (7 explicit mantissa bits)."""
+    spacing = 2.0 ** (torch.floor(torch.log2(truth.abs().clamp_min(1e-30))) - 7)
+    return error.abs() / spacing
 
 
-def norm_grads(model):
-    return {n: p.grad.detach().double().cpu() for n, p in model.named_parameters() if "norm" in n and p.grad is not None}
+def hf_norm(torch, s, w, eps):
+    h = s.to(torch.float32)
+    h = h * torch.rsqrt(h.pow(2).mean(-1, keepdim=True) + eps)
+    return w * h.to(s.dtype)
 
 
-def run_arm(torch, model, ids):
-    model.zero_grad(set_to_none=True)
-    out = model(input_ids=ids, labels=ids)
-    out.loss.backward()
-    return out.loss.item(), norm_grads(model)
+def isolate(torch, frn, records, eps):
+    """records: list of dict(name, x, residual|None, weight, dy, ds_out|None) captured from the real model."""
+    out = []
+    for rec in records:
+        x, res, w, dy, dso = rec["x"], rec["residual"], rec["weight"], rec["dy"], rec["ds_out"]
+        results = {}
+
+        def grads(fn, dtype):
+            a = [t.detach().to(dtype).requires_grad_() for t in (x, res if res is not None else x, w)]
+            s = a[0] + a[1] if res is not None else a[0]
+            y = fn(a, s)
+            seeds = [dy.to(dtype)] + ([dso.to(dtype)] if dso is not None else [])
+            outputs = [y] + ([s] if dso is not None else [])
+            torch.autograd.backward(outputs, seeds)
+            return (a[0].grad if res is None else a[0].grad), a[2].grad
+
+        if res is not None:
+            fused_fn = lambda a, s: frn.add_rms_norm(a[0], a[1], a[2], eps)[0]
+        else:
+            fused_fn = lambda a, s: frn.rms_norm(a[0], a[2], eps)
+        results["truth"] = grads(lambda a, s: hf_norm(torch, s, a[2], eps), torch.float64)
+        results["stock"] = grads(lambda a, s: hf_norm(torch, s, a[2], eps), torch.bfloat16)
+        # fused: y/s come from the fused op, so build seeds against its own outputs
+        a = [t.detach().clone().requires_grad_() for t in (x, res if res is not None else x, w)]
+        if res is not None:
+            y, s = frn.add_rms_norm(a[0], a[1], a[2], eps)
+            torch.autograd.backward([y] + ([s] if dso is not None else []), [dy] + ([dso] if dso is not None else []))
+        else:
+            y = frn.rms_norm(a[0], a[2], eps)
+            torch.autograd.backward([y], [dy])
+        results["fused"] = (a[0].grad, a[2].grad)
+        out.append((rec["name"], results))
+    return out
+
+
+def summarize(torch, isolated):
+    """Per tensor: an element fails if its error exceeds 1 BF16 ULP of the FP64 value plus 2^-10 of the tensor RMS
+    (an allclose-style floor for near-cancelling elements). Same yardstick for the fused and the stock arm."""
+    out = {kind: {arm: {"failing": 0, "elements": 0, "worst_err_over_bound": 0.0} for arm in ("fused", "stock")}
+           for kind in ("dx", "dgamma")}
+    for name, r in isolated:
+        for kind, k in (("dx", 0), ("dgamma", 1)):
+            t = r["truth"][k].double().flatten()
+            bound = 2.0 ** (torch.floor(torch.log2(t.abs().clamp_min(1e-30))) - 7) + t.pow(2).mean().sqrt() * 2.0 ** -10
+            ratio = {arm: (r[arm][k].double().flatten() - t).abs() / bound for arm in ("fused", "stock")}
+            for arm, m in ratio.items():
+                cell = out[kind][arm]
+                cell["failing"] += int((m > 1).sum())
+                cell["elements"] += t.numel()
+                cell["worst_err_over_bound"] = max(cell["worst_err_over_bound"], m.max().item())
+            i = int(ratio["fused"].argmax())
+            key = f"worst_{kind}"
+            if key not in out or out[key]["fused_err_over_bound"] < ratio["fused"][i].item():
+                out[key] = {"norm": name, "index": i, "fp64": t[i].item(), "stock_bf16": r["stock"][k].flatten()[i].item(),
+                            "fused_bf16": r["fused"][k].flatten()[i].item(),
+                            "fused_err_over_bound": ratio["fused"][i].item(), "stock_err_over_bound": ratio["stock"][i].item()}
+    return out
 
 
 def main():
@@ -64,53 +124,70 @@ def main():
     ids = real_tokens(tok, a.batch * a.seq).view(a.batch, a.seq).cuda()
     load = lambda dtype: transformers.AutoModelForCausalLM.from_pretrained(
         a.model, revision=a.revision, dtype=dtype, attn_implementation="sdpa").cuda().train()
-    stock = load(torch.bfloat16)
-    fused = frn.patch_rms_norm(load(torch.bfloat16))
-    truth = load(torch.bfloat16).double()  # exact BF16 weight values held in FP64
-    if truth.config.model_type != "llama":
-        raise SystemExit("diagnostic expects a Llama-architecture model")
-    loss_s, g_stock = run_arm(torch, stock, ids)
-    loss_f, g_fused = run_arm(torch, fused, ids)
-    loss_t, g_truth = run_arm(torch, truth, ids)
+    report = {"model": a.model, "revision": a.revision, "tokens": list(ids.shape)}
 
-    report = {"model": a.model, "revision": a.revision, "tokens": list(ids.shape), "loss": {
-        "stock_bf16": loss_s, "fused_bf16": loss_f, "fp64_truth": loss_t}, "groups": {}, "worst": []}
-    elems = []
+    # ---- part 1: capture real tensors at each fused norm during one patched-model forward/backward
+    records = []
+    real_add, real_norm = frn.add_rms_norm, frn.rms_norm
+
+    def capture_add(x, residual, weight, eps=1e-6):
+        y, s = real_add(x, residual, weight, eps)
+        rec = {"name": f"post_attention_layernorm[{sum(1 for r in records if r['residual'] is not None)}]",
+               "x": x.detach().reshape(-1, x.shape[-1]), "residual": residual.detach().reshape(-1, x.shape[-1]),
+               "weight": weight.detach(), "dy": None, "ds_out": None}
+        records.append(rec)
+        y.register_hook(lambda g: rec.__setitem__("dy", g.detach().reshape(-1, g.shape[-1])))
+        s.register_hook(lambda g: rec.__setitem__("ds_out", g.detach().reshape(-1, g.shape[-1])))
+        return y, s
+
+    def capture_norm(x, weight, eps=1e-6):
+        y = real_norm(x, weight, eps)
+        rec = {"name": f"rms_norm[{sum(1 for r in records if r['residual'] is None)}]",
+               "x": x.detach().reshape(-1, x.shape[-1]), "residual": None, "weight": weight.detach(), "dy": None,
+               "ds_out": None}
+        records.append(rec)
+        y.register_hook(lambda g: rec.__setitem__("dy", g.detach().reshape(-1, g.shape[-1])))
+        return y
+
+    fused = load(torch.bfloat16)
+    eps = fused.config.rms_norm_eps
+    frn.patch_rms_norm(fused)
+    frn.add_rms_norm, frn.rms_norm = capture_add, capture_norm
+    fused.zero_grad(set_to_none=True)
+    fused(input_ids=ids, labels=ids).loss.backward()
+    frn.add_rms_norm, frn.rms_norm = real_add, real_norm
+    records = [r for r in records if r["dy"] is not None]
+    for r in records:
+        r["ds_out"] = r["ds_out"] if r["residual"] is not None else None
+    iso = isolate(torch, frn, records, eps)
+    report["kernel_isolation"] = summarize(torch, iso)
+    report["kernel_isolation"]["norm_calls"] = len(records)
+
+    # ---- part 2: whole-model norm-weight gradients against FP64 truth
+    def run(model):
+        model.zero_grad(set_to_none=True)
+        loss = model(input_ids=ids, labels=ids).loss
+        loss.backward()
+        return loss.item(), {n: q.grad.detach().double().cpu() for n, q in model.named_parameters() if "norm" in n}
+
+    loss_s, g_s = run(load(torch.bfloat16))
+    loss_f, g_f = run(fused)
+    loss_t, g_t = run(load(torch.bfloat16).double())
+    report["loss"] = {"stock_bf16": loss_s, "fused_bf16": loss_f, "fp64_truth": loss_t}
+    report["model_gradients"] = {}
     for group in ("post_attention_layernorm", "input_layernorm", "model.norm"):
-        names = [n for n in g_truth if group in n and (group != "model.norm" or n == "model.norm.weight")]
-        t = torch.cat([g_truth[n] for n in names])
-        s = torch.cat([g_stock[n] for n in names])
-        f = torch.cat([g_fused[n] for n in names])
-        es, ef = (s - t).abs(), (f - t).abs()
-        ulp = bf16_ulp(torch, t)
-        # an element fails if the fused gradient is more than 2 stock-BF16 errors (or 1 BF16 ULP of the truth)
-        # away from the FP64 truth, whichever is larger
-        bound = torch.maximum(2 * es, ulp)
-        failing = int((ef > bound).sum())
-        stock_failing = int((es > torch.maximum(2 * ef, ulp)).sum())
-        report["groups"][group] = {
-            "elements": t.numel(), "fused_failing": failing, "stock_failing_vs_fused_bound": stock_failing,
+        names = [n for n in g_t if group in n and (group != "model.norm" or n == "model.norm.weight")]
+        t, s, f = (torch.cat([g[n] for n in names]) for g in (g_t, g_s, g_f))
+        sigma = (s - t).pow(2).mean().sqrt()
+        report["model_gradients"][group] = {
+            "elements": t.numel(), "stock_rms_err": sigma.item(), "fused_rms_err": (f - t).pow(2).mean().sqrt().item(),
+            "stock_failing_4sigma": int(((s - t).abs() > 4 * sigma).sum()),
+            "fused_failing_4sigma": int(((f - t).abs() > 4 * sigma).sum()),
             "rel_l2_stock": (torch.linalg.norm(s - t) / torch.linalg.norm(t)).item(),
-            "rel_l2_fused": (torch.linalg.norm(f - t) / torch.linalg.norm(t)).item(),
-            "max_abs_err_stock": es.max().item(), "max_abs_err_fused": ef.max().item(),
-            "fused_closer_fraction": (ef <= es).double().mean().item()}
-        offset = 0
-        for n in names:
-            size = g_truth[n].numel()
-            for j in range(size):
-                elems.append((ef[offset + j].item() / max(es[offset + j].item(), ulp[offset + j].item()), n, j,
-                              t[offset + j].item(), s[offset + j].item(), f[offset + j].item(),
-                              (ef[offset + j] / ulp[offset + j]).item(), (es[offset + j] / ulp[offset + j]).item()))
-            offset += size
-    elems.sort(reverse=True)
-    report["worst"] = [{"param": n, "index": j, "fp64_truth": t, "stock_bf16": s, "fused_bf16": f,
-                        "fused_err_ulps": fu, "stock_err_ulps": su} for _, n, j, t, s, f, fu, su in elems[:10]]
+            "rel_l2_fused": (torch.linalg.norm(f - t) / torch.linalg.norm(t)).item()}
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(json.dumps(report, indent=1))
     print(json.dumps(report, indent=1))
-    total = sum(g["elements"] for g in report["groups"].values())
-    failing = sum(g["fused_failing"] for g in report["groups"].values())
-    print(f"FUSED FAILING {failing}/{total}")
 
 
 if __name__ == "__main__":
