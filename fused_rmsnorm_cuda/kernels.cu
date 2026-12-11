@@ -56,7 +56,7 @@ __device__ __forceinline__ A warp_sum(A v) {
 }
 
 // Fixed-order block sum: shuffle tree per warp, then a fixed warp order. `shared` holds 32 entries.
-template <bool kReuse = true, typename A>
+template <typename A>
 __device__ __forceinline__ A block_sum(A v, A* shared) {
   v = warp_sum(v);
   const int warp = threadIdx.x / kWarp, lane = threadIdx.x % kWarp, warps = (blockDim.x + kWarp - 1) / kWarp;
@@ -64,7 +64,7 @@ __device__ __forceinline__ A block_sum(A v, A* shared) {
   __syncthreads();
   A total = 0;
   for (int w = 0; w < warps; ++w) total += shared[w];
-  if constexpr (kReuse) __syncthreads();  // `shared` may be reused by the next reduction
+  __syncthreads();  // `shared` may be reused by the next reduction
   return total;
 }
 
@@ -101,7 +101,7 @@ __global__ void fwd_vec(const T* x, const T* res, const T* __restrict__ w, T* y,
       for (int j = 0; j < V; ++j) { const float f = static_cast<float>(s[k].v[j]); ss += f * f; }
     }
   }
-  const float inv = rsqrtf(block_sum<false>(ss, shared) / static_cast<float>(width) + eps);
+  const float inv = rsqrtf(block_sum(ss, shared) / static_cast<float>(width) + eps);
   if (threadIdx.x == 0) inv_out[blockIdx.x] = inv;
 #pragma unroll
   for (int k = 0; k < PPT; ++k) {
@@ -132,7 +132,7 @@ __global__ void fwd_scalar(const T* x, const T* res, const T* w, T* y, T* sum_ou
     if constexpr (kRes) { s = static_cast<T>(static_cast<A>(s) + static_cast<A>(res[base + c])); sum_out[base + c] = s; }
     ss += static_cast<A>(s) * static_cast<A>(s);
   }
-  const A inv = rsqrt_acc<A>(block_sum<false>(ss, shared) / static_cast<A>(width) + eps);
+  const A inv = rsqrt_acc<A>(block_sum(ss, shared) / static_cast<A>(width) + eps);
   if (threadIdx.x == 0) inv_out[blockIdx.x] = inv;
   for (int c = threadIdx.x; c < width; c += blockDim.x) {
     const T s = kRes ? sum_out[base + c] : x[base + c];

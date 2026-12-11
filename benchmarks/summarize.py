@@ -56,11 +56,22 @@ def ncu_table():
     cells = {}
     for r in rows:
         cells.setdefault(int(r["ID"]), {})[r["Metric Name"]] = float(r["Metric Value"].replace(",", ""))
-    lines = ["| hidden | DRAM read+write MB | duration µs | % of nominal DRAM peak |", "|---|---|---|---|"]
+    med = kernel_medians("bf16")
+    lines = ["| hidden | DRAM read+write MB | duration µs | % of nominal DRAM peak | timed GB/s (ours, eager) |", "|---|---|---|---|---|"]
     for i, h in enumerate(HIDDEN):
         d = cells[2 * i + 1]  # second launch of each size
         lines.append(f"| {h} | {(d['dram__bytes_read.sum'] + d['dram__bytes_write.sum']) / 1e6:.0f} | "
-                     f"{d['gpu__time_duration.sum'] / 1e3:.0f} | {d['dram__throughput.avg.pct_of_peak_sustained_elapsed']:.1f} |")
+                     f"{d['gpu__time_duration.sum'] / 1e3:.0f} | {d['dram__throughput.avg.pct_of_peak_sustained_elapsed']:.1f} | "
+                     f"{4 * 8192 * h * 2 / med[h, 'eager', 'ours'] / 1e3:.0f} |")
+    return "\n".join(lines)
+
+
+def gradient_table():
+    lines = ["| model | norm-input grad: fused / stock failing | norm-weight grad: fused / stock failing |", "|---|---|---|"]
+    for name, f in (("SmolLM2-135M", "diag-smollm2-135m"), ("Qwen2.5-0.5B", "diag-qwen2.5-0.5b")):
+        k = json.loads((EV / f"gradients/{f}.json").read_text())["kernel_isolation"]
+        cell = lambda t: f"{k[t]['fused']['failing']} / {k[t]['stock']['failing']} of {k[t]['fused']['elements']:,}"
+        lines.append(f"| {name} | {cell('dx')} | {cell('dgamma')} |")
     return "\n".join(lines)
 
 
@@ -72,6 +83,7 @@ def main():
     train, facts = train_table()
     blocks["SmolLM2-360M BF16 training, 100 steps"] = train
     blocks["Nsight Compute, BF16 forward kernel"] = ncu_table()
+    blocks["Gradient error vs FP64 truth, real batches (BF16 yardstick)"] = gradient_table()
     for title, table in blocks.items():
         print(f"### {title}\n{table}\n")
     print(json.dumps(facts, indent=1))
