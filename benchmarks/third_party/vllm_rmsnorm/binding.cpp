@@ -14,15 +14,14 @@ void run(at::Tensor input, at::Tensor residual, at::Tensor weight, double epsilo
   TORCH_CHECK(input.is_cuda() && input.device() == residual.device() &&
                   input.device() == weight.device(),
               "expected all tensors on the same CUDA device");
-  TORCH_CHECK(input.scalar_type() == at::kHalf && residual.scalar_type() == at::kHalf &&
-                  weight.scalar_type() == at::kHalf,
-              "expected FP16 storage");
+  TORCH_CHECK((input.scalar_type() == at::kHalf || input.scalar_type() == at::kBFloat16) &&
+                  residual.scalar_type() == input.scalar_type() && weight.scalar_type() == input.scalar_type(),
+              "expected FP16 or BF16 storage");
   TORCH_CHECK(input.dim() == 2 && residual.sizes() == input.sizes() &&
                   weight.dim() == 1 && weight.numel() == input.size(1) &&
-                  (input.size(1) == 4096 || input.size(1) == 8192) &&
                   input.numel() > 0 &&
                   input.numel() <= std::numeric_limits<int>::max(),
-              "expected matching [rows, 4096 or 8192] and [width] tensors");
+              "expected matching [rows, width] and [width] tensors");
   TORCH_CHECK(input.is_contiguous() && residual.is_contiguous() &&
                   weight.is_contiguous(),
               "expected contiguous tensors");

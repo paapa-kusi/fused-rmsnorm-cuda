@@ -5,7 +5,7 @@ It exposes
 `torch.ops.rmsnorm_vllm_0201_sm75.fused_add_rms_norm(input, residual, weight, epsilon)`.
 It mutates input and residual in place and leaves weight intact. The binding
 accepts contiguous, disjoint FP16 tensors on the same CUDA device with benchmark
-widths 4096 and 8192. It uses the upstream current-stream launcher and its
+FP16 or BF16 and any width (the benchmark binding was widened from 4096/8192 FP16). It uses the upstream current-stream launcher and its
 existing vector dispatch. Build and load once per process.
 
 ## Upstream provenance
