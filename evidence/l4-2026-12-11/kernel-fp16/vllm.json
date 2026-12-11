@@ -1,0 +1,35 @@
+{
+  "version": "0.20.1",
+  "upstream_commit": "132765e3560659ff63ebd236203672e991b70e08",
+  "upstream_sha256": {
+    "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "csrc/core/batch_invariant.hpp": "1d2fa4bf6b6feecb2794c5b78339e233d24217fbc56865b7ebb2f6ba5b9ebe08",
+    "csrc/cub_helpers.h": "91bd3c5f862387c475806a13245f0353369439a4e83962d2798e820314c48c31",
+    "csrc/dispatch_utils.h": "9b4e6ba2586ec887e21c288f73700ec505497ad8642dd024dd3117df4bedfa07",
+    "csrc/layernorm_kernels.cu": "270cc68e734971092b5016c08b75b743d0f34444059dff1aa1d151a1322931bc",
+    "csrc/libtorch_stable/quantization/vectorization.cuh": "6b28cf0cfe9e948c989274adbfa46c6cdec393bf245efb49678213eca15171e7",
+    "csrc/libtorch_stable/quantization/vectorization_utils.cuh": "de3ceffef5f97a1e6d445a7dea36e0b6e8f1f5c37326677362c95cd0ebbbeaf5",
+    "csrc/type_convert.cuh": "76d3a2fca12d975a2cf526c8fc2684859b15f3d11501ae5cf62397d0e02ab718"
+  },
+  "binding_sha256": "6f7ca81d13d2164ea982d9ff11df0f35df9f8709728643dc5700d15f4b3611a7",
+  "validation_sha256": "3dff0d2e508e427ef59bf6ea23b17b1d986a9480cfec5de9057a4ac2fcecb402",
+  "torch": "2.14.1+cu130",
+  "torch_cuda": "13.0",
+  "torch_git_version": "5c4886908584029761b579af026dcfb627c84070",
+  "nvcc": "/usr/local/cuda/bin/nvcc",
+  "nvcc_version": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2025 NVIDIA Corporation\nBuilt on Wed_Aug_20_01:58:59_PM_PDT_2025\nCuda compilation tools, release 13.0, V13.0.88\nBuild cuda_13.0.r13.0/compiler.36424714_0\n",
+  "cuda_flags": [
+    "-O3",
+    "-gencode=arch=compute_89,code=sm_89",
+    "-U__CUDA_NO_HALF_OPERATORS__",
+    "-U__CUDA_NO_HALF_CONVERSIONS__",
+    "-U__CUDA_NO_HALF2_OPERATORS__",
+    "-U__CUDA_NO_BFLOAT16_CONVERSIONS__",
+    "--expt-relaxed-constexpr",
+    "--expt-extended-lambda",
+    "-Xptxas=-v"
+  ],
+  "batch_invariant_env": null,
+  "binary": "/content/out/kb_fp16/vllm-build/rmsnorm_vllm_0201_sm89.so",
+  "binary_sha256": "d02712472413ab57d97d66ebc4ed4d0d653c0ea29fafda03615400d22ecc2f93"
+}

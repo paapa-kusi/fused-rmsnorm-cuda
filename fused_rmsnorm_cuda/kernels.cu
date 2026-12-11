@@ -37,6 +37,17 @@ using Acc = typename AccOf<T>::type;
 template <typename T>
 struct alignas(16) Pack { T v[16 / sizeof(T)]; };
 
+// Row data is touched once: streaming (evict-first) hints keep it from displacing useful L2 lines.
+template <typename T>
+__device__ __forceinline__ Pack<T> load_stream(const T* p) {
+  const float4 v = __ldcs(reinterpret_cast<const float4*>(p));
+  return *reinterpret_cast<const Pack<T>*>(&v);
+}
+template <typename T>
+__device__ __forceinline__ void store_stream(T* p, const Pack<T>& v) {
+  __stcs(reinterpret_cast<float4*>(p), *reinterpret_cast<const float4*>(&v));
+}
+
 template <typename A>
 __device__ __forceinline__ A warp_sum(A v) {
 #pragma unroll
@@ -77,12 +88,12 @@ __global__ void fwd_vec(const T* x, const T* res, const T* __restrict__ w, T* y,
   for (int k = 0; k < PPT; ++k) {
     const int p = threadIdx.x + k * blockDim.x;
     if (p < packs) {
-      const Pack<T> xp = *reinterpret_cast<const Pack<T>*>(x + base + p * V);
+      const Pack<T> xp = load_stream(x + base + p * V);
       if constexpr (kRes) {
-        const Pack<T> rp = *reinterpret_cast<const Pack<T>*>(res + base + p * V);
+        const Pack<T> rp = load_stream(res + base + p * V);
 #pragma unroll
         for (int j = 0; j < V; ++j) s[k].v[j] = static_cast<T>(static_cast<float>(xp.v[j]) + static_cast<float>(rp.v[j]));
-        *reinterpret_cast<Pack<T>*>(sum_out + base + p * V) = s[k];
+        store_stream(sum_out + base + p * V, s[k]);
       } else {
         s[k] = xp;
       }
@@ -103,7 +114,7 @@ __global__ void fwd_vec(const T* x, const T* res, const T* __restrict__ w, T* y,
         const T n = static_cast<T>(static_cast<float>(s[k].v[j]) * inv);
         o.v[j] = static_cast<T>(static_cast<float>(wp.v[j]) * static_cast<float>(n));
       }
-      *reinterpret_cast<Pack<T>*>(y + base + p * V) = o;
+      store_stream(y + base + p * V, o);
     }
   }
 }

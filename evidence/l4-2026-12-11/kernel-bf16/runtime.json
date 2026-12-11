@@ -1,0 +1,15 @@
+{
+  "device": "NVIDIA L4",
+  "capability": [
+    8,
+    9
+  ],
+  "torch": "2.14.1+cu130",
+  "cuda": "13.0",
+  "dtype": "bfloat16",
+  "rows": 8192,
+  "rounds": 100,
+  "inputs": "seeded random",
+  "package_sha256": "0d7b50839edf41c9dd22773e3a9e7602b631912ad3cd3d44153952ca785efccb",
+  "kernels_cu_sha256": "74b04f0729f72512d60414bbc80866e6b0c9ffd8d13cda1a3aa5ef5504cc2995"
+}
