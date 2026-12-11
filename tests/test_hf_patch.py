@@ -8,7 +8,7 @@ import fused_rmsnorm_cuda as frn
 
 try:
     import transformers
-except ModuleNotFoundError:
+except Exception:  # missing or incompatible transformers
     transformers = None
 
 
