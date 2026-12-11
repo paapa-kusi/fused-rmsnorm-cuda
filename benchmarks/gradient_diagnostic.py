@@ -47,6 +47,19 @@ def hf_norm(torch, s, w, eps):
     return w * h.to(s.dtype)
 
 
+def analytic_truth(torch, x, res, w, dy, dso, eps):
+    """FP64 gradient of y = w * s / rms(s) at the BF16 sum s the model actually computed (so dX and dgamma carry
+    no forward-rounding difference), plus the gradient flowing into s from the residual stream."""
+    s = (x + res if res is not None else x).double()  # BF16 add, then exact upcast
+    inv = (s.pow(2).mean(-1, keepdim=True) + eps).rsqrt()
+    n, g = s * inv, dy.double()
+    wdy = g * w.double()
+    ds = inv * (wdy - n * (n * wdy).mean(-1, keepdim=True))
+    if dso is not None:
+        ds = ds + dso.double()
+    return ds, (g * n).sum(0)
+
+
 def isolate(torch, frn, records, eps):
     """records: list of dict(name, x, residual|None, weight, dy, ds_out|None) captured from the real model."""
     out = []
@@ -67,7 +80,7 @@ def isolate(torch, frn, records, eps):
             fused_fn = lambda a, s: frn.add_rms_norm(a[0], a[1], a[2], eps)[0]
         else:
             fused_fn = lambda a, s: frn.rms_norm(a[0], a[2], eps)
-        results["truth"] = grads(lambda a, s: hf_norm(torch, s, a[2], eps), torch.float64)
+        results["truth"] = analytic_truth(torch, x, res, w, dy, dso, eps)
         results["stock"] = grads(lambda a, s: hf_norm(torch, s, a[2], eps), torch.bfloat16)
         # fused: y/s come from the fused op, so build seeds against its own outputs
         a = [t.detach().clone().requires_grad_() for t in (x, res if res is not None else x, w)]
