@@ -138,7 +138,11 @@ def main():
     ids = real_tokens(tok, a.batch * a.seq).view(a.batch, a.seq).cuda()
     load = lambda dtype: transformers.AutoModelForCausalLM.from_pretrained(
         a.model, revision=a.revision, dtype=dtype, attn_implementation="sdpa").cuda().train()
-    report = {"model": a.model, "revision": a.revision, "tokens": list(ids.shape)}
+    import hashlib
+
+    report = {"model": a.model, "revision": a.revision, "tokens": list(ids.shape), "package": {
+        "path": frn.__file__, "kernels_cu_sha256": hashlib.sha256(
+            Path(frn.__file__).with_name("kernels.cu").read_bytes()).hexdigest()}}
 
     # ---- part 1: capture real tensors at each fused norm during one patched-model forward/backward
     records = []

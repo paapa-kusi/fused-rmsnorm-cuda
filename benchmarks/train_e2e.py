@@ -103,6 +103,11 @@ def main():
         "patched_norm_forwards": sum(1 for m in model.modules() if "RMSNorm" in type(m).__name__ and
                                      getattr(m.forward, "__func__", None) is not type(m).forward),
     }
+    import fused_rmsnorm_cuda as _frn
+    import hashlib
+
+    result["package"] = {"path": _frn.__file__, "kernels_cu_sha256": hashlib.sha256(
+        Path(_frn.__file__).with_name("kernels.cu").read_bytes()).hexdigest()}
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(json.dumps(result, indent=1))
     print({k: v for k, v in result.items() if k != "losses"}, "loss0/last", result["losses"][0], result["losses"][-1])
