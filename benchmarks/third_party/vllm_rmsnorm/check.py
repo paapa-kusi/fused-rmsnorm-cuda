@@ -50,19 +50,24 @@ def _require_headers(include_paths):
             raise RuntimeError(f"Current Torch does not ship {header}/{name}")
 
 
-def build(torch, directory, toolchain):
+def build(torch, directory, toolchain, *, arch="75"):
     """Build against the caller's Torch in a new directory and record its identity."""
     from torch.utils.cpp_extension import include_paths, load
 
+    if arch not in ("75", "89"):
+        raise ValueError("Expected SM75 or SM89")
+    if os.getenv("VLLM_BATCH_INVARIANT", "0") != "0":
+        raise RuntimeError("Unset VLLM_BATCH_INVARIANT to benchmark the packed vLLM path")
+    flags = tuple(flag.replace("compute_75,code=sm_75", f"compute_{arch},code=sm_{arch}") for flag in CUDA_FLAGS)
     hashes = verify_sources()
     binding = ROOT / "binding.cpp"
     binding_hash = sha256(binding)
     _require_headers(include_paths())
     directory.mkdir()
     binary_path = load(
-        name=NAME, sources=[str(binding), str(UPSTREAM / "csrc/layernorm_kernels.cu")],
+        name=f"rmsnorm_vllm_0201_sm{arch}", sources=[str(binding), str(UPSTREAM / "csrc/layernorm_kernels.cu")],
         build_directory=str(directory), with_cuda=True, extra_cflags=["-O3"],
-        extra_cuda_cflags=list(CUDA_FLAGS), is_python_module=False, verbose=True,
+        extra_cuda_cflags=list(flags), is_python_module=False, verbose=True,
     )
     binary = Path(binary_path).resolve()
     if verify_sources() != hashes or sha256(binding) != binding_hash:
@@ -73,7 +78,7 @@ def build(torch, directory, toolchain):
         "torch": torch.__version__, "torch_cuda": torch.version.cuda,
         "torch_git_version": torch.version.git_version,
         "nvcc": toolchain["nvcc"], "nvcc_version": toolchain["nvcc_version"],
-        "cuda_flags": CUDA_FLAGS, "batch_invariant_env": os.getenv("VLLM_BATCH_INVARIANT"),
+        "cuda_flags": flags, "batch_invariant_env": os.getenv("VLLM_BATCH_INVARIANT"),
         "binary": str(binary), "binary_sha256": sha256(binary),
     }
     (directory / "module.json").write_text(json.dumps(identity, indent=2) + "\n")
@@ -176,39 +181,15 @@ def check_fixture(torch):
         raise SystemExit("Changed-input fixture no longer distinguishes the two contracts")
 
 
-def run_cuda_check(check, output):
-    from production import bench_roofline as bench
-
-    import torch
-
-    if check == "smoke":
-        bench.require_device("t4")
-    if not torch.version.cuda:
-        raise bench.GuardError("Torch has no CUDA build (torch.version.cuda is unset)")
-    op, _ = build(torch, output.resolve(), bench.require_toolchain(torch))
-    if check == "smoke":
-        report = smoke(torch, op, bench.Case)
-        bench.write_json(output / "parity.json", report)
-        if not all(row["rounded_gate"] for row in report):
-            raise SystemExit("Rounded contract failed; see parity.json")
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("check", choices=("source", "fixture", "build", "smoke"))
-    parser.add_argument("--output", type=Path)
-    args = parser.parse_args()
-    if args.check == "source":
+    parser.add_argument("check", choices=("source", "fixture"))
+    if parser.parse_args().check == "source":
         print(json.dumps(verify_sources(), indent=2))
-        return
-    if args.check == "fixture":
+    else:
         import torch
 
         check_fixture(torch)
-        return
-    if args.output is None:
-        parser.error("--output must name a fresh build directory")
-    run_cuda_check(args.check, args.output)
 
 
 if __name__ == "__main__":
