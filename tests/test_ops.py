@@ -1,4 +1,5 @@
 """CPU reference semantics, autograd, fake-tensor/compile registration; CUDA parity when a GPU is present."""
+import sys
 import unittest
 
 import torch
@@ -52,7 +53,7 @@ class OpTest(unittest.TestCase):
         for t, a, b in zip(truth, torch_bf16, fused):
             self.assertLessEqual((b - t).abs().max().item(), (a - t).abs().max().item() * 1.5 + 1e-3)
 
-    @unittest.skipUnless(torch.compiler.is_dynamo_supported(), "Dynamo unsupported on this Python")
+    @unittest.skipUnless(sys.version_info < (3, 13) or torch.__version__ >= "2.9", "Dynamo unsupported on this Python")
     def test_fake_tensors_and_compile_graph(self):
         x, r, w = inputs(torch.float32)
         compiled = torch.compile(lambda a, b, c: frn.add_rms_norm(a, b, c), backend="aot_eager", fullgraph=True)
