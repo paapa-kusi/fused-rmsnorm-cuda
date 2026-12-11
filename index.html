@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-B970acb/v0xJJhbyyj6j26DaaN7AF0OPyIBQSEPpX+0='; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Fused RMSNorm CUDA: L4 measurements</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #151513; color: #f1efe8; }
+    body { margin: 0; }
+    main { max-width: 44rem; margin: auto; padding: clamp(1rem, 5vw, 3rem) 1rem; }
+    h1 { font-size: clamp(1.6rem, 5vw, 2.6rem); margin: 0 0 .4rem; }
+    h2 { font-size: 1.1rem; margin: 0 0 .2rem; }
+    p, figcaption, li { line-height: 1.55; }
+    .lede, figcaption, .note { color: #ccc8ba; }
+    .big { color: #62efa0; font-weight: 750; font-size: clamp(2.4rem, 9vw, 3.8rem); line-height: 1; margin: .6rem 0 .1rem; }
+    .bad { color: #ff9b8a; }
+    section { margin: 1.6rem 0; padding: 1rem; border: 1px solid #555349; }
+    figure { margin: .8rem 0 0; }
+    figure p { margin: .7rem 0 .1rem; font-size: .95rem; }
+    meter { display: block; width: 100%; height: 1rem; accent-color: #62efa0; }
+    meter.ref { accent-color: #9a968a; }
+    nav { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; }
+    a { color: #8fe8f7; padding: .5rem 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Fused residual-add + RMSNorm (CUDA)</h1>
+    <p class="lede">Measured on one NVIDIA L4, BF16, with the installed wheel. Every number links to its raw file.</p>
+
+    <section>
+      <h2>Gradient correctness</h2>
+      <p class="big">0 failing</p>
+      <p>Norm-input gradient elements outside tolerance against an FP64 reference: <strong>0</strong> fused vs
+      <strong class="bad">985,028</strong> stock BF16 (SmolLM2-135M, 71.9 M elements). Norm weights: 0 vs 1,841 of 35,136. Qwen2.5-0.5B: 0 vs 811,911, and 0 vs 2,780.</p>
+      <p class="note">Whole-model gradients over 8 real batches match stock PyTorch; both carry 2–10 % BF16 matmul noise.</p>
+    </section>
+
+    <section>
+      <h2>Kernel latency, hidden 8192 × 8192 rows</h2>
+      <figure>
+        <figcaption>Median µs per call, 100 timed calls, eager. Lower is faster.</figcaption>
+      <p><label for="PyTorch11996">PyTorch eager · 11,996 µs</label></p>
+      <meter id="PyTorch11996" class="ref" min="0" max="11996" value="11996"></meter>
+      <p><label for="Liger2886">Liger RMSNorm · 2,886 µs</label></p>
+      <meter id="Liger2886" class="ref" min="0" max="11996" value="2886"></meter>
+      <p><label for="torch.compile2339">torch.compile · 2,339 µs</label></p>
+      <meter id="torch.compile2339" class="ref" min="0" max="11996" value="2339"></meter>
+      <p><label for="Fused2349">Fused (out of place) · 2,349 µs</label></p>
+      <meter id="Fused2349" min="0" max="11996" value="2349"></meter>
+      <p><label for="vLLM,2293">vLLM, in place · 2,293 µs</label></p>
+      <meter id="vLLM,2293" class="ref" min="0" max="11996" value="2293"></meter>
+      <p><label for="Fused,2295">Fused, in place · 2,295 µs</label></p>
+      <meter id="Fused,2295" min="0" max="11996" value="2295"></meter>
+      </figure>
+      <p class="note">5.1× eager and level with torch.compile; 19 % faster than Liger. Against vLLM in place it wins at 2048 and 5120, ties at 8192 and trails by 2.1 % at 1024 and 0.5 % at 4096. Nsight Compute: 88–93 % of nominal DRAM peak, ~230 GB/s timed.</p>
+    </section>
+
+    <section>
+      <h2>Training, SmolLM2-360M, 100 steps</h2>
+      <figure>
+        <figcaption>Tokens per second, batch 4 × 2048. Higher is faster.</figcaption>
+      <p><label for="Stock9480">Stock · 9,480 tokens/s (mean of 2 runs)</label></p>
+      <meter id="Stock9480" class="ref" min="0" max="13103" value="9480"></meter>
+      <p><label for="Fused11523">Fused patch_rms_norm · 11,523 tokens/s (mean of 2)</label></p>
+      <meter id="Fused11523" min="0" max="13103" value="11523"></meter>
+      <p><label for="Liger11548">Liger RMSNorm only · 11,548 tokens/s</label></p>
+      <meter id="Liger11548" class="ref" min="0" max="13103" value="11548"></meter>
+      <p><label for="Liger13103">Liger full patch · 13,103 tokens/s</label></p>
+      <meter id="Liger13103" class="ref" min="0" max="13103" value="13103"></meter>
+      </figure>
+      <p class="note">+21.5 % tokens/s and 1.9 GB less peak memory than stock, loss within run-to-run noise. A tie with Liger's norm-only patch; Liger's full patch is faster (and uses 9.5 GB) because it fuses more than the norm.</p>
+    </section>
+
+    <nav aria-label="Evidence">
+      <a href="evidence/l4-2026-12-11/gradients/diag-smollm2-135m.json">Gradients</a>
+      <a href="evidence/l4-2026-12-11/kernel-bf16/timings.csv">Kernel timings</a>
+      <a href="evidence/l4-2026-12-11/ncu/forward-bf16.csv">Profiler counters</a>
+      <a href="evidence/l4-2026-12-11/train/ours.json">Training runs</a>
+      <a href="evidence/l4-2026-12-11/tests.txt">Test log</a>
+    </nav>
+  </main>
+</body>
+</html>

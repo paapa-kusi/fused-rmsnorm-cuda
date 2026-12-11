@@ -15,24 +15,19 @@ import sys
 from pathlib import Path
 
 import torch
-import fused_rmsnorm_cuda as rms
+import fused_rmsnorm_cuda as frn
 
-module = Path(rms.__file__).resolve()
+module = Path(frn.__file__).resolve()
 assert module.is_relative_to(Path(sys.prefix).resolve())
-assert module.with_name("kernel_training.cu").is_file()
+assert module.with_name("kernels.cu").is_file()
 g = torch.Generator().manual_seed(3)
 tensors = tuple(torch.randn(shape, dtype=torch.float64, generator=g, requires_grad=True)
                 for shape in ((2, 7), (2, 7), (7,)))
-assert torch.autograd.gradcheck(rms.forward, tensors)
+assert torch.autograd.gradcheck(frn.add_rms_norm, tensors)
 x, r, w = tensors
-y, total = rms.forward(x, r, w)
+y, total = frn.add_rms_norm(x, r, w, 1e-6)
 torch.testing.assert_close(total, x + r)
-torch.testing.assert_close(y, total * (total.square().mean(-1, keepdim=True) + 1e-5).rsqrt() * w)
-try:
-    rms.load_cuda_training()
-except RuntimeError as error:
-    assert "CUDA-enabled PyTorch" in str(error), error
-else:
-    raise AssertionError("CPU wheel smoke unexpectedly loaded a CUDA extension")
-print("Installed wheel: CPU forward, gradcheck, bundled CUDA source and unavailable-device guard passed.")
+torch.testing.assert_close(y, total * (total.square().mean(-1, keepdim=True) + 1e-6).rsqrt() * w)
+assert callable(frn.patch_rms_norm)
+print("Installed wheel: CPU forward, gradcheck and bundled CUDA source passed.")
 PY

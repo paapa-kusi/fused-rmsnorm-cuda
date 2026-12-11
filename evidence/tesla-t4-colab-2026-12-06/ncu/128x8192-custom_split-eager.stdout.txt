@@ -1,1 +1,0 @@
-==ERROR== Graph-based profiling is only supported with kernel replay.

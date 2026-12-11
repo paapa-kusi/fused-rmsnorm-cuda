@@ -1,0 +1,5 @@
+Colab compute units, this round (colab CLI `usage`, 2026-12-11)
+balance at start of round : 798 (recorded when the L4 session was opened)
+balance at shutdown       : 788.13
+spent this round          : about 10 units (balance is reported with a short lag)
+runtimes remaining        : 0 (session rms-L4 stopped; `colab sessions` -> no active sessions)
