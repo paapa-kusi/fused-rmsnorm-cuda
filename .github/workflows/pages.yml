@@ -35,7 +35,7 @@ jobs:
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - name: Stage and validate the exhibit
         run: |
-          python3 -B benchmarks/verify_archive.py
+          python3 -B benchmarks/summarize.py --check
           mkdir -p build/pages
           cp index.html build/pages/
           cp -R evidence build/pages/
