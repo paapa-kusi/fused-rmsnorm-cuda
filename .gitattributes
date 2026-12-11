@@ -1,17 +1,2 @@
-# Fingerprints cover the exact original capture bytes.
-evidence/rtx2070-2026-12-03/** -text whitespace=cr-at-eol
-windows/rmsnorm_win_fp16.cu -text whitespace=cr-at-eol,-blank-at-eof
-evidence/rtx2070-win-fp16-2026-12-03/*.csv -text whitespace=cr-at-eol
-evidence/rtx2070-win-fp16-2026-12-03/*.txt -text whitespace=cr-at-eol
-
-evidence/rtx2070-fp32-crossover-2026-12-06/*.jsonl -text
-
-evidence/rtx2070-fp32-holdout-2026-12-06/*.jsonl -text
-evidence/rtx2070-fp32-holdout-2026-12-06/dispatch-holdout-protocol.md -text
-
-evidence/rtx2070-fp32-warp-2026-12-06/*.jsonl -text
-evidence/rtx2070-fp32-warp-2026-12-06/warp-variant-protocol.md -text
-
-# Colab capture hashes cover the exported bytes, including recorded log whitespace.
-evidence/*-colab-2026-12-07/** -text
-evidence/*-colab-2026-12-07/**/*.txt whitespace=-blank-at-eol,-blank-at-eof
+# Evidence files are hashed and quoted as captured on the L4; keep their bytes.
+evidence/** -text
