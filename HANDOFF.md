@@ -12,8 +12,8 @@ Not merged on purpose: the earlier Codex branch `handoff/gpt-rmsnorm-wheel` (HAN
 and its wheel code. This branch rebuilt the wheel, so merging would duplicate it.
 
 Remaining concerns
-- Gradient JSONs have no kernel hash and ran on the reverted barrier variant (same numerics). Rerun
-  `benchmarks/gradient_diagnostic.py` on the installed wheel to stamp them (a few minutes on an L4).
+- Gradient JSONs were rerun on 2026-12-13 and carry kernel hash `c24f5444…`: fused kernel 0 failing in isolation; the
+  whole-model 4-sigma outlier counts are non-zero for both stock and fused.
 - Qwen2.5 has no real-model tokens/s; backward is not benchmarked alone; `patch_rms_norm` covers Llama and Qwen2 only.
 - Blind cross-family review (gemini-4-argon) is pending quota; the checklist is in the PR description. No sign-off yet.
 - Merge to `main` and the Pages deploy need Paapa's approval. Colab: all runtimes stopped, about 10 units spent (788.13 left).

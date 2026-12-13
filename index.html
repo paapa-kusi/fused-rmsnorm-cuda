@@ -34,8 +34,8 @@
       <h2>Gradient correctness</h2>
       <p class="big">0 failing</p>
       <p>Norm-input gradient elements outside tolerance against an FP64 reference: <strong>0</strong> fused vs
-      <strong class="bad">985,028</strong> stock BF16 (SmolLM2-135M, 71.9 M elements). Norm weights: 0 vs 1,841 of 35,136. Qwen2.5-0.5B: 0 vs 811,911, and 0 vs 2,780.</p>
-      <p class="note">Whole-model gradients over 8 real batches match stock PyTorch; both carry 2–10 % BF16 matmul noise.</p>
+      <strong class="bad">986,005</strong> stock BF16 (SmolLM2-135M, 71.9 M elements). Norm weights: 0 vs 1,847 of 35,136. Qwen2.5-0.5B: 0 vs 812,558, and 0 vs 2,779.</p>
+      <p class="note">That is the norm kernel alone. Whole-model gradients over 8 real batches are on par with stock PyTorch, with 2–10&nbsp;% BF16 error and outliers in both.</p>
     </section>
 
     <section>
@@ -55,7 +55,7 @@
       <p><label for="Fused,2295">Fused, in place · 2,295 µs</label></p>
       <meter id="Fused,2295" min="0" max="11996" value="2295"></meter>
       </figure>
-      <p class="note">5.1× eager and level with torch.compile; 19 % faster than Liger. Against vLLM in place it wins at 2048 and 5120, ties at 8192 and trails by 2.1 % at 1024 and 0.5 % at 4096. Nsight Compute: 88–93 % of nominal DRAM peak, ~230 GB/s timed.</p>
+      <p class="note">5.1× eager and level with torch.compile; 19&nbsp;% faster than Liger. Against vLLM in place it wins at 2048 and 5120, ties at 8192 and trails by 2.1&nbsp;% at 1024 and 0.5&nbsp;% at 4096. Nsight Compute: 88–93&nbsp;% of nominal DRAM peak, ~230 GB/s timed.</p>
     </section>
 
     <section>
@@ -71,7 +71,7 @@
       <p><label for="Liger13103">Liger full patch · 13,103 tokens/s</label></p>
       <meter id="Liger13103" class="ref" min="0" max="13103" value="13103"></meter>
       </figure>
-      <p class="note">+21.5 % tokens/s and 1.9 GB less peak memory than stock, loss within run-to-run noise. A tie with Liger's norm-only patch; Liger's full patch is faster (and uses 9.5 GB) because it fuses more than the norm.</p>
+      <p class="note">+21.5&nbsp;% tokens/s and 1.9 GB less peak memory than stock, loss within run-to-run noise. A tie with Liger's norm-only patch; Liger's full patch is faster (and uses 9.5 GB) because it fuses more than the norm.</p>
     </section>
 
     <nav aria-label="Evidence">

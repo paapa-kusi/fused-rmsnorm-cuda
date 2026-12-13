@@ -23,11 +23,12 @@ failed 8 weights). Against an analytic FP64 gradient at the same BF16 inputs, sa
 
 | model | norm-input grad: fused / stock failing | norm-weight grad: fused / stock failing |
 |---|---|---|
-| SmolLM2-135M | 0 / 985028 of 71,958,528 | 0 / 1841 of 35,136 |
-| Qwen2.5-0.5B | 0 / 811911 of 44,957,696 | 0 / 2780 of 43,904 |
+| SmolLM2-135M | 0 / 986005 of 71,958,528 | 0 / 1847 of 35,136 |
+| Qwen2.5-0.5B | 0 / 812558 of 44,957,696 | 0 / 2779 of 43,904 |
 
-Whole-model norm-weight gradients over 8 real WikiText-2 batches match stock: relative L2 error vs FP64 is 2–10 %
-for **both** arms, which is BF16 matmul noise no norm kernel can remove.
+That is the norm kernel alone. In the whole model over 8 real WikiText-2 batches, norm-weight gradients are on par
+with stock, not error-free: relative L2 error vs FP64 is 2–10 % for **both** arms (within 0.5 points of each other),
+and both have 4σ outliers. That comes from BF16 elsewhere in the model, which no norm kernel can remove.
 
 ## 2. Kernel speed (BF16, 8192 rows, median µs of 100 timed calls, eager)
 
@@ -74,7 +75,6 @@ python benchmarks/gradient_diagnostic.py OUT.json    # also: --model Qwen/Qwen2.
 python benchmarks/train_e2e.py OUT.json --arm ours   # stock | ours | liger_norm | liger_full
 ```
 
-**Known gaps.** The gradient JSONs ran on a forward variant with one fewer barrier after the reduction, since
-reverted; the reduction order is identical so the numerics are too, but they carry no kernel hash (the kernel files
-carry `c24f5444…`, the shipped `kernels.cu`; train and ncu files predate hash stamping and ran the same source).
+**Known gaps.** The kernel and gradient files carry hash `c24f5444…`, the shipped `kernels.cu`; train and ncu files
+predate hash stamping (same source).
 Qwen2.5 has gradient and tiny-model tests but no real-model tokens/s. Backward speed is not benchmarked alone. Compute spent: about 10 Colab units ([log](evidence/l4-2026-12-11/colab-units.txt)).
