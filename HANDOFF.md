@@ -15,5 +15,8 @@ Remaining concerns
 - Gradient JSONs were rerun on 2026-12-13 and carry kernel hash `c24f5444…`: fused kernel 0 failing in isolation; the
   whole-model 4-sigma outlier counts are non-zero for both stock and fused.
 - Qwen2.5 has no real-model tokens/s; backward is not benchmarked alone; `patch_rms_norm` covers Llama and Qwen2 only.
-- Blind cross-family review (gemini-4-argon) is pending quota; the checklist is in the PR description. No sign-off yet.
+- Blind cross-family review: NOT done. The 2026-12-13 run (Antigravity "Orchestrator (Argon)") hit its quota after
+  about 8 minutes with no verdict; no sign-off. Its partial probes led to a CPU-only in-place overlap check in
+  `__init__.py` (so `package_sha256` in the kernel runtime.json predates it; `kernels.cu` is unchanged) and removal of a
+  dead link in the vendored vLLM README. Retry after the quota reset (about 23:40 UTC 2026-12-13).
 - Merge to `main` and the Pages deploy need Paapa's approval. Colab: all runtimes stopped, about 10 units spent (788.13 left).

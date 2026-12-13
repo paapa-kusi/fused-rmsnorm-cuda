@@ -52,6 +52,10 @@ class OpTest(unittest.TestCase):
                     x2, r2 = x.clone(), r.clone()
                     frn.add_rms_norm_(x2, r2, w, 1e-6)
                     self.assertTrue(torch.equal(x2, y) and torch.equal(r2, s), (device, dtype, width))
+        buf, w = torch.randn(6, 8), torch.ones(8)
+        for residual in (buf[:4], buf[2:]):  # same buffer and partial overlap must fail loudly, not corrupt
+            with self.assertRaisesRegex(RuntimeError, "non-overlapping"):
+                frn.add_rms_norm_(buf[:4], residual, w)
 
     def test_gradcheck_fp64(self):
         x, r, w = inputs(torch.float64)

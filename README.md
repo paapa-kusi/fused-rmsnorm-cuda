@@ -76,5 +76,5 @@ python benchmarks/train_e2e.py OUT.json --arm ours   # stock | ours | liger_norm
 ```
 
 **Known gaps.** The kernel and gradient files carry hash `c24f5444…`, the shipped `kernels.cu`; train and ncu files
-predate hash stamping (same source).
+predate hash stamping (same source). `__init__.py` has since gained a CPU-only in-place overlap check.
 Qwen2.5 has gradient and tiny-model tests but no real-model tokens/s. Backward speed is not benchmarked alone. Compute spent: about 10 Colab units ([log](evidence/l4-2026-12-11/colab-units.txt)).

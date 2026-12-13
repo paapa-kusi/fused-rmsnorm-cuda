@@ -104,6 +104,9 @@ def _cpu_backward(s, inv, weight, dy, dr, need_gamma):
 
 
 def _cpu_add_rms_norm_(x, residual, weight, eps):
+    spans = sorted((t.data_ptr(), t.data_ptr() + t.numel() * t.element_size()) for t in (x, residual, weight))
+    if not (x.is_contiguous() and residual.is_contiguous()) or any(a[1] > b[0] for a, b in zip(spans, spans[1:])):
+        raise RuntimeError("add_rms_norm_ needs contiguous, non-overlapping x, residual and weight")
     y, s, _ = _cpu_add_rms_norm(x, residual, weight, eps)
     x.copy_(y)
     residual.copy_(s)
@@ -221,7 +224,8 @@ def add_rms_norm(x, residual, weight, eps=1e-6):
 
 def add_rms_norm_(x, residual, weight, eps=1e-6):
     """Inference only, in place: x <- rmsnorm(x + residual) * weight and residual <- x + residual (the vLLM
-    contract). Contiguous 2-D tensors of one dtype; no autograd."""
+    contract). Contiguous, non-overlapping 2-D x/residual and 1-D weight of one dtype; no autograd. CPU rejects
+    any overlap; CUDA rejects only identical x/residual buffers, so partial overlap there is undefined."""
     if torch.is_grad_enabled() and (x.requires_grad or residual.requires_grad or weight.requires_grad):
         raise RuntimeError("add_rms_norm_ has no autograd; use add_rms_norm or torch.no_grad()")
     torch.ops.fused_rmsnorm.add_rms_norm_(x, residual, weight, eps)
