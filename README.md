@@ -27,7 +27,7 @@ failed 8 weights). Against an analytic FP64 gradient at the same BF16 inputs, sa
 | Qwen2.5-0.5B | 0 / 812558 of 44,957,696 | 0 / 2779 of 43,904 |
 
 That is the norm kernel alone. In the whole model over 8 real WikiText-2 batches, norm-weight gradients are on par
-with stock, not error-free: relative L2 error vs FP64 is 2–10 % for **both** arms (within 0.5 points of each other),
+with stock, not error-free: relative L2 error vs FP64 averages 2–10 % for **both** arms (means within 0.5 points; single batches reach 15 %),
 and both have 4σ outliers. That comes from BF16 elsewhere in the model, which no norm kernel can remove.
 
 ## 2. Kernel speed (BF16, 8192 rows, median µs of 100 timed calls, eager)
@@ -62,7 +62,7 @@ less data. Source: [`kernel-bf16/`](evidence/l4-2026-12-11/kernel-bf16) (CUDA-gr
 | liger_full | 13103 | 9480 | 2.2011 |
 
 Source: [`train/`](evidence/l4-2026-12-11/train). `patch_rms_norm` gives **+21.5 % tokens/s and −1.9 GB peak memory**
-vs stock; the loss curve stays inside the stock-vs-stock gap (0.0019 vs 0.0017). That ties Liger's norm-only patch.
+vs stock. The largest loss gap to stock is 0.0019, the size of run-to-run noise (stock vs stock 0.0017, ours vs ours 0.0020). That ties Liger's norm-only patch.
 **Liger's full patch is faster (13.1k tokens/s, 9.5 GB)** because it also fuses RoPE, SwiGLU and the loss; we do not
 claim to beat it. One model, one GPU.
 
@@ -76,5 +76,5 @@ python benchmarks/train_e2e.py OUT.json --arm ours   # stock | ours | liger_norm
 ```
 
 **Known gaps.** The kernel and gradient files carry hash `c24f5444…`, the shipped `kernels.cu`; train and ncu files
-predate hash stamping (same source). `__init__.py` has since gained a CPU-only in-place overlap check.
+predate hash stamping (same source). `__init__.py` has since gained input-shape and CPU in-place checks (no kernel change).
 Qwen2.5 has gradient and tiny-model tests but no real-model tokens/s. Backward speed is not benchmarked alone. Compute spent: about 10 Colab units ([log](evidence/l4-2026-12-11/colab-units.txt)).

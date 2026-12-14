@@ -15,8 +15,12 @@ Remaining concerns
 - Gradient JSONs were rerun on 2026-12-13 and carry kernel hash `c24f5444…`: fused kernel 0 failing in isolation; the
   whole-model 4-sigma outlier counts are non-zero for both stock and fused.
 - Qwen2.5 has no real-model tokens/s; backward is not benchmarked alone; `patch_rms_norm` covers Llama and Qwen2 only.
-- Blind cross-family review: NOT done. The 2026-12-13 run (Antigravity "Orchestrator (Argon)") hit its quota after
-  about 8 minutes with no verdict; no sign-off. Its partial probes led to a CPU-only in-place overlap check in
-  `__init__.py` (so `package_sha256` in the kernel runtime.json predates it; `kernels.cu` is unchanged) and removal of a
-  dead link in the vendored vLLM README. Retry after the quota reset (about 23:40 UTC 2026-12-13).
+- Known limits (from the review, not fixed): the scalar-path backward (FP64, odd widths) fails loudly above ~2.1M rows because
+  `gamma_partials_scalar` puts row tiles in `gridDim.y`; `patch_rms_norm` targets current transformers (keyword-only layer
+  args, tensor or tuple returns), not versions before 4.45; mixed dtypes cast the weight to the activation dtype.
+- Blind review (Antigravity "Orchestrator (Argon)"): attempt 1 hit its quota with no verdict. Attempt 2, on 4e182da, returned REJECT
+  for one blocker: `test_bf16_gradient_is_closer_to_fp64_than_pytorch_bf16` took its FP64 truth at unrounded inputs with an
+  unseeded RNG and failed CI on about 9 % of draws. Fixed (truth at the BF16 sum, fixed seeds; 0 of 300 seeds fail). Also fixed from its
+  notes: residual-shape check, README loss-gap wording. Its other findings are listed above or disclosed. A fresh review of the
+  fixed head is still required before sign-off; nothing here is signed off.
 - Merge to `main` and the Pages deploy need Paapa's approval. Colab: all runtimes stopped, about 10 units spent (788.13 left).

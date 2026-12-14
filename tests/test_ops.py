@@ -52,6 +52,8 @@ class OpTest(unittest.TestCase):
                     x2, r2 = x.clone(), r.clone()
                     frn.add_rms_norm_(x2, r2, w, 1e-6)
                     self.assertTrue(torch.equal(x2, y) and torch.equal(r2, s), (device, dtype, width))
+        with self.assertRaisesRegex(RuntimeError, "same shape"):
+            frn.add_rms_norm(torch.ones(2, 4, 8), torch.ones(4, 2, 8), torch.ones(8))
         buf, w = torch.randn(6, 8), torch.ones(8)
         for residual in (buf[:4], buf[2:]):  # same buffer and partial overlap must fail loudly, not corrupt
             with self.assertRaisesRegex(RuntimeError, "non-overlapping"):
@@ -62,9 +64,17 @@ class OpTest(unittest.TestCase):
         self.assertTrue(torch.autograd.gradcheck(lambda *a: frn.add_rms_norm(*a), (x, r, w)))
         self.assertTrue(torch.autograd.gradcheck(frn.rms_norm, (x, w)))
 
-    def test_bf16_gradient_is_closer_to_fp64_than_pytorch_bf16(self):
-        x, r, w = [t.detach() for t in inputs(torch.float64)]
-        up = torch.randn_like(x)
+    def _bf16_gradient_errors(self, seed):
+        """Max |gradient error| of PyTorch-BF16 and fused-BF16 against FP64 truth taken at the same BF16 inputs
+        and the same BF16-rounded residual sum (rounding treated as identity for the derivative)."""
+        x, r, w = [t.detach().to(torch.bfloat16) for t in inputs(torch.float64)]
+        g = torch.Generator().manual_seed(seed)
+        up = torch.randn(x.shape, generator=g, dtype=torch.float64).to(torch.bfloat16)
+
+        def truth_norm(a, b, c):
+            s = a + b
+            s = s + (s.to(torch.bfloat16).to(torch.float64) - s).detach()
+            return c * (s * torch.rsqrt(s.pow(2).mean(-1, keepdim=True) + 1e-6)), s
 
         def grads(dtype, fn):
             a = [t.detach().to(dtype).requires_grad_() for t in (x, r, w)]
@@ -72,11 +82,15 @@ class OpTest(unittest.TestCase):
             ((y * up.to(dtype)).sum() + (s * 0.5 * up.to(dtype)).sum()).backward()
             return [t.grad.double() for t in a]
 
-        truth = grads(torch.float64, lambda *a: hf_reference(a[0], a[1], a[2], 1e-6))
-        torch_bf16 = grads(torch.bfloat16, lambda *a: hf_reference(a[0], a[1], a[2], 1e-6))
+        truth = grads(torch.float64, truth_norm)
+        stock = grads(torch.bfloat16, lambda *a: hf_reference(*a, 1e-6))
         fused = grads(torch.bfloat16, lambda *a: frn.add_rms_norm(*a, 1e-6))
-        for t, a, b in zip(truth, torch_bf16, fused):
-            self.assertLessEqual((b - t).abs().max().item(), (a - t).abs().max().item() * 1.5 + 1e-3)
+        return [((a - t).abs().max().item(), (b - t).abs().max().item()) for t, a, b in zip(truth, stock, fused)]
+
+    def test_bf16_gradient_is_closer_to_fp64_than_pytorch_bf16(self):
+        for seed in range(20):  # fixed seeds: the check is deterministic, and 20 draws guard against a lucky one
+            for stock_err, fused_err in self._bf16_gradient_errors(seed):
+                self.assertLessEqual(fused_err, stock_err * 1.5 + 1e-3, seed)
 
     @unittest.skipUnless(DYNAMO, "Dynamo unsupported on this Python")
     def test_fake_tensors_and_compile_graph(self):
@@ -97,7 +111,7 @@ class OpTest(unittest.TestCase):
             for width in (40, 576, 960, 4096, 5120, 8200):  # scalar fallback, packed, several pack counts
                 cpu = inputs(dtype, rows=9, width=width)
                 gpu = [t.detach().cuda().requires_grad_() for t in cpu]
-                up = torch.randn(9, width, dtype=torch.float64).to(dtype)
+                up = torch.randn(9, width, generator=torch.Generator().manual_seed(3), dtype=torch.float64).to(dtype)
                 outs = []
                 for a, dev in ((cpu, "cpu"), (gpu, "cuda")):
                     y, s = frn.add_rms_norm(*a, 1e-6)

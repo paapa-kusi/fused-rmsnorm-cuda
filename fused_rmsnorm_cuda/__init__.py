@@ -216,6 +216,8 @@ def _prepare(x, weight, dtype=None):
 
 def add_rms_norm(x, residual, weight, eps=1e-6):
     """Return (rmsnorm(x + residual) * weight, x + residual). Last dim is normalized; first-order autograd."""
+    if x.ndim < 1 or residual.shape != x.shape:
+        raise RuntimeError("expected x (at least 1-D) and residual to have the same shape")
     shape, x2, weight = _prepare(x, weight, torch.promote_types(x.dtype, residual.dtype))
     residual = residual.reshape(x2.shape).to(x2.dtype).contiguous()
     y, s, _ = torch.ops.fused_rmsnorm.add_rms_norm(x2, residual, weight, eps)
