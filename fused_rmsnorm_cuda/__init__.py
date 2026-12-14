@@ -207,6 +207,8 @@ torch.library.register_autograd("fused_rmsnorm::rms_norm", _norm_backward, setup
 
 # ------------------------------------------------------------------ public API
 def _prepare(x, weight, dtype=None):
+    if x.ndim < 1:
+        raise RuntimeError("expected x with at least 1 dimension")
     shape = x.shape
     dtype = dtype or x.dtype
     # Mixed dtypes (e.g. FP32 residual stream with BF16 branch output under autocast) promote like PyTorch;

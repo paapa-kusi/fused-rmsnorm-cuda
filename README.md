@@ -9,7 +9,7 @@ python -m pip install .          # needs a CUDA PyTorch, the CUDA toolkit and Ni
 ```python
 import fused_rmsnorm_cuda as f
 f.patch_rms_norm(model)          # Llama / Qwen2 (SmolLM2 is Llama): fuses every norm and residual add
-y, s, inv = f.add_rms_norm(x, residual, weight, eps)   # or call the op; f.load_cuda() before graph capture
+y, s = f.add_rms_norm(x, residual, weight, eps)   # y = norm(x + residual) * weight, s = x + residual; f.load_cuda() before graph capture
 ```
 
 All numbers are **measured** on one NVIDIA L4 (PyTorch 2.14.1+cu130) with the installed wheel, 2026-12-11. Raw

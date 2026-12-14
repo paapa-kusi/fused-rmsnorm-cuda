@@ -23,4 +23,8 @@ Remaining concerns
   unseeded RNG and failed CI on about 9 % of draws. Fixed (truth at the BF16 sum, fixed seeds; 0 of 300 seeds fail). Also fixed from its
   notes: residual-shape check, README loss-gap wording. Its other findings are listed above or disclosed. A fresh review of the
   fixed head is still required before sign-off; nothing here is signed off.
+- Attempt 3 (re-review of fc85787): SIGN-OFF, no blockers, scope limited to CPU-checkable behaviour (the reviewer has no GPU, so CUDA
+  execution, graph capture and compile on CUDA rest on the builder's L4 logs). It also found the README quick-start unpacking three
+  values from `add_rms_norm` (returns two) and a 0-D `rms_norm` IndexError; both fixed after the sign-off in a README line and a
+  3-line guard. Reviewer and builder are different model families; the reviewer saw the builder's PR text.
 - Merge to `main` and the Pages deploy need Paapa's approval. Colab: all runtimes stopped, about 10 units spent (788.13 left).
