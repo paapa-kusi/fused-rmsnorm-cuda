@@ -28,7 +28,7 @@
 <body>
   <main>
     <h1>Fused residual-add + RMSNorm (CUDA)</h1>
-    <p class="lede">Isolated RMSNorm gradient tests first, then memory bandwidth and speed. Measured on one NVIDIA L4 with the installed wheel; raw files are linked in each section.</p>
+    <p class="lede">Isolated RMSNorm gradient tests first, then memory bandwidth and speed. Measured on one NVIDIA L4 with the installed wheel; raw files are linked below.</p>
 
     <section>
       <h2>BF16 gradients, isolated RMSNorm tests</h2>
@@ -52,7 +52,7 @@
         <figcaption>Median µs per call, 100 timed calls, eager. Lower is faster.</figcaption>
       <p><label for="PyTorch11996">PyTorch eager · 11,996 µs</label></p>
       <meter id="PyTorch11996" class="ref" min="0" max="11996" value="11996"></meter>
-      <p><label for="Liger2886">Liger RMSNorm · 2,886 µs</label></p>
+      <p><label for="Liger2886">Residual add + Liger RMSNorm · 2,886 µs</label></p>
       <meter id="Liger2886" class="ref" min="0" max="11996" value="2886"></meter>
       <p><label for="torch.compile2339">torch.compile · 2,339 µs</label></p>
       <meter id="torch.compile2339" class="ref" min="0" max="11996" value="2339"></meter>
@@ -63,7 +63,7 @@
       <p><label for="Fused,2295">Fused, in place · 2,295 µs</label></p>
       <meter id="Fused,2295" min="0" max="11996" value="2295"></meter>
       </figure>
-      <p class="note">5.1× eager, and level with torch.compile and with vLLM in place (ahead at 2048 and 5120, tied at 8192, behind by 2.2&nbsp;% at 1024 and 0.5&nbsp;% at 4096). Faster than Liger's RMSNorm kernel only at widths of 2048 and above (12–20&nbsp;%; 2&nbsp;% slower at 1024). At the model level Liger's full patch wins. <a href="evidence/l4-2026-12-11/kernel-bf16/timings.csv">Raw timings</a></p>
+      <p class="note">5.1× eager, and level with torch.compile and with vLLM in place (ahead at 2048 and 5120, tied at 8192, behind by 2.2&nbsp;% at 1024 and 0.5&nbsp;% at 4096). Lower latency than a separate residual add followed by Liger's RMSNorm only at widths of 2048 and above (12–20&nbsp;%; 2&nbsp;% higher at 1024). At the model level Liger's full patch wins. <a href="evidence/l4-2026-12-11/kernel-bf16/timings.csv">Raw timings</a></p>
     </section>
 
     <section>

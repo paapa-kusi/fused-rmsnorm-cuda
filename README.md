@@ -46,8 +46,8 @@ and both have outliers beyond 4× stock's RMS error. Both arms retain substantia
 
 - **Parity** with `torch.compile`, and with vLLM's kernel in place: ahead at 2048 and 5120, tied at 8192, behind 2.2 %
   at 1024 and 0.5 % at 4096. 5.1–5.2× eager at 2048–8192 (3.4× at 1024).
-- 12–20 % faster than Liger's RMSNorm kernel **only at widths ≥2048** (eager; 11–20 % under graph replay; 2–3 % slower at
-  1024). At the model level Liger's full patch wins.
+- 12–20 % lower latency than a separate residual add followed by Liger's RMSNorm (the `liger` column), **only at widths
+  ≥2048** (eager; 11–20 % under graph replay; 2–3 % higher at 1024). At the model level Liger's full patch wins.
 - It moves the minimum bytes at 229–232 GB/s (timed); Nsight Compute reports 88.0–93.3 % of peak sustained DRAM
   throughput, second BF16 forward launch per width ([`ncu/forward-bf16.csv`](evidence/l4-2026-12-11/ncu/forward-bf16.csv)).
 
@@ -72,8 +72,8 @@ claim to beat it. One model, one GPU.
 ```sh
 python -m pytest tests          # 13 tests on L4, log in evidence/l4-2026-12-11/tests.txt (CUDA tests skip without a GPU)
 python benchmarks/kernel_bench.py OUT --dtype bfloat16 && python benchmarks/summarize.py --check
-python benchmarks/gradient_diagnostic.py OUT.json    # SmolLM2; Qwen adds: --model Qwen/Qwen2.5-0.5B --revision main --batch 2
-python benchmarks/train_e2e.py OUT.json --arm ours --batch 4 --revision f8027fd0eaeea54caa13c31d31b9fdc459c38b49  # or stock, liger_norm, liger_full
+python benchmarks/gradient_diagnostic.py GRAD.json   # SmolLM2; Qwen adds: --model Qwen/Qwen2.5-0.5B --revision main --batch 2
+python benchmarks/train_e2e.py TRAIN.json --arm ours --batch 4 --revision f8027fd0eaeea54caa13c31d31b9fdc459c38b49  # or stock, liger_norm, liger_full
 ```
 
 **Known gaps.** Kernel and gradient files carry hash `c24f5444…`, the shipped `kernels.cu`; training and profiler captures carry no kernel hash (same source at capture). The Qwen2.5 run records only revision `main`. `__init__.py` has since gained input-shape and CPU in-place checks (no kernel change). Qwen2.5 has no real-model tokens/s. Backward speed is not benchmarked alone. [Colab unit log](evidence/l4-2026-12-11/colab-units.txt).
