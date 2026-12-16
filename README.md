@@ -66,8 +66,8 @@ claim to beat it. One model, one GPU.
 ## Reproduce
 
 ```sh
+python -m pip install . ninja pytest transformers==5.24.1 huggingface_hub pyarrow liger-kernel   # package and script dependencies
 python -m pytest tests          # 13 tests on L4, log in evidence/l4-2026-12-11/tests.txt (CUDA tests skip without a GPU)
-python -m pip install ninja pytest transformers==5.24.1 huggingface_hub pyarrow liger-kernel   # script dependencies
 python benchmarks/kernel_bench.py OUT --dtype bfloat16   # vLLM baseline builds on SM75 or SM89 GPUs only
 python benchmarks/summarize.py --check                   # checks README tables against the archived evidence, not OUT
 python benchmarks/gradient_diagnostic.py GRAD.json   # SmolLM2; Qwen adds: --model Qwen/Qwen2.5-0.5B --revision main --batch 2
