@@ -28,26 +28,26 @@
 <body>
   <main>
     <h1>Fused residual-add + RMSNorm (CUDA)</h1>
-    <p class="lede">Correct BF16 gradients first, then memory bandwidth and speed. Measured on one NVIDIA L4 with the installed wheel; raw files are linked in each section.</p>
+    <p class="lede">Isolated RMSNorm gradient tests first, then memory bandwidth and speed. Measured on one NVIDIA L4 with the installed wheel; raw files are linked in each section.</p>
 
     <section>
-      <h2>Gradient correctness</h2>
+      <h2>BF16 gradients, isolated RMSNorm tests</h2>
       <p class="big">0 failing</p>
-      <p>Norm-input gradient elements outside tolerance against an FP64 reference: <strong>0</strong> fused vs
-      <strong class="bad">986,005</strong> stock BF16 (<a href="evidence/l4-2026-12-11/gradients/diag-smollm2-135m.json">SmolLM2-135M</a>, 71.9 M elements), and <strong>0</strong> vs <strong class="bad">812,558</strong>
+      <p>Norm-input gradient elements outside tolerance against an FP64 reference, on tensors from one batch per model: <strong>0</strong> fused vs
+      <strong class="bad">986,005</strong> stock BF16 (<a href="evidence/l4-2026-12-11/gradients/diag-smollm2-135m.json">SmolLM2-135M</a>, 72.0 M elements), and <strong>0</strong> vs <strong class="bad">812,558</strong>
       (<a href="evidence/l4-2026-12-11/gradients/diag-qwen2.5-0.5b.json">Qwen2.5-0.5B</a>). Norm weights: 0 vs 1,847 and 0 vs 2,779.</p>
-      <p class="note">That is the norm kernel alone. Whole-model gradients over 8 real batches are on par with stock PyTorch, with 2–10&nbsp;% BF16 error and outliers in both.</p>
+      <p class="note">That is the norm kernel alone. Whole-model norm-weight gradients over 8 real batches are on par with stock PyTorch, not error-free: 2–10&nbsp;% mean relative L2 error and outliers in both.</p>
     </section>
 
     <section>
       <h2>Memory bandwidth</h2>
       <p class="big">88–93&nbsp;%</p>
-      <p>Of L4 nominal DRAM peak, measured by Nsight Compute (<a href="evidence/l4-2026-12-11/ncu/forward-bf16.csv">counters</a>); 229–232 GB/s timed.
-      The kernel is at parity with vLLM in place and with torch.compile, and 5× HF eager at widths of 2048 and above.</p>
+      <p>Of peak sustained DRAM throughput on L4, BF16 forward kernel, measured by Nsight Compute (<a href="evidence/l4-2026-12-11/ncu/forward-bf16.csv">counters</a>); 229–232 GB/s timed. The profiler capture carries no kernel hash.
+      The kernel is at parity with vLLM in place and with torch.compile, and about 5× HF eager at widths of 2048 and above (BF16 eager).</p>
     </section>
 
     <section>
-      <h2>Kernel latency, hidden 8192 × 8192 rows</h2>
+      <h2>Kernel latency, BF16 eager, hidden 8192 × 8192 rows</h2>
       <figure>
         <figcaption>Median µs per call, 100 timed calls, eager. Lower is faster.</figcaption>
       <p><label for="PyTorch11996">PyTorch eager · 11,996 µs</label></p>
@@ -63,13 +63,13 @@
       <p><label for="Fused,2295">Fused, in place · 2,295 µs</label></p>
       <meter id="Fused,2295" min="0" max="11996" value="2295"></meter>
       </figure>
-      <p class="note">5.1× eager, and level with torch.compile and with vLLM in place (ahead at 2048 and 5120, tied at 8192, behind by 2.1&nbsp;% at 1024 and 0.5&nbsp;% at 4096). Faster than Liger's RMSNorm kernel only at widths of 2048 and above (12–20&nbsp;%; 2&nbsp;% slower at 1024). At the model level Liger's full patch wins. <a href="evidence/l4-2026-12-11/kernel-bf16/timings.csv">Raw timings</a></p>
+      <p class="note">5.1× eager, and level with torch.compile and with vLLM in place (ahead at 2048 and 5120, tied at 8192, behind by 2.2&nbsp;% at 1024 and 0.5&nbsp;% at 4096). Faster than Liger's RMSNorm kernel only at widths of 2048 and above (12–20&nbsp;%; 2&nbsp;% slower at 1024). At the model level Liger's full patch wins. <a href="evidence/l4-2026-12-11/kernel-bf16/timings.csv">Raw timings</a></p>
     </section>
 
     <section>
       <h2>Training, SmolLM2-360M, 100 steps</h2>
       <figure>
-        <figcaption>Tokens per second, batch 4 × 2048. Higher is faster.</figcaption>
+        <figcaption>Tokens per second, batch 4 × 2048; two runs each for stock and fused, one per Liger patch. Higher is faster.</figcaption>
       <p><label for="Stock9480">Stock · 9,480 tokens/s (mean of 2 runs)</label></p>
       <meter id="Stock9480" class="ref" min="0" max="13103" value="9480"></meter>
       <p><label for="Fused11523">Fused patch_rms_norm · 11,523 tokens/s (mean of 2)</label></p>
@@ -79,7 +79,7 @@
       <p><label for="Liger13103">Liger full patch · 13,103 tokens/s</label></p>
       <meter id="Liger13103" class="ref" min="0" max="13103" value="13103"></meter>
       </figure>
-      <p class="note">+21.5&nbsp;% tokens/s and 1.9 GB less peak memory than stock, loss within run-to-run noise. A tie with Liger's norm-only patch; Liger's full patch is faster (and uses 9.5 GB) because it fuses more than the norm.</p>
+      <p class="note">+21.5&nbsp;% tokens/s and 1,872 MiB less peak allocated memory than stock, loss within run-to-run noise. A tie with Liger's norm-only patch; Liger's full patch is faster (and uses 9,480 MiB) because it fuses more than the norm. The training captures carry no kernel hash.</p>
     </section>
 
     <nav aria-label="Evidence">
@@ -88,7 +88,7 @@
       <a href="evidence/l4-2026-12-11/ncu/forward-bf16.csv">Profiler counters</a>
       <a href="evidence/l4-2026-12-11/kernel-bf16/timings.csv">BF16 timings</a>
       <a href="evidence/l4-2026-12-11/kernel-fp16/timings.csv">FP16 timings</a>
-      <a href="evidence/l4-2026-12-11/kernel-bf16/runtime.json">Kernel hash</a>
+      <a href="evidence/l4-2026-12-11/kernel-bf16/runtime.json">Kernel-bench hash</a>
       <a href="evidence/l4-2026-12-11/train/stock.json">Stock run 1</a>
       <a href="evidence/l4-2026-12-11/train/stock2.json">Stock run 2</a>
       <a href="evidence/l4-2026-12-11/train/ours.json">Fused run 1</a>

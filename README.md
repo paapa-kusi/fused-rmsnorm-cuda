@@ -8,21 +8,20 @@ python -m pip install .          # needs a CUDA PyTorch, the CUDA toolkit and Ni
 ```
 ```python
 import fused_rmsnorm_cuda as f
-f.patch_rms_norm(model)          # Llama / Qwen2 (SmolLM2 is Llama): fuses every norm and residual add
+f.patch_rms_norm(model)          # Llama / Qwen2 (SmolLM2 is Llama): replaces every RMSNorm, fuses the post-attention residual add
 y, s = f.add_rms_norm(x, residual, weight, eps)   # y = norm(x + residual) * weight, s = x + residual; f.load_cuda() before graph capture
 ```
 
-- **BF16 gradients are correct.** Norm kernel in isolation against analytic FP64: **0 failing elements**, where stock PyTorch
-  BF16 fails 986,005 (SmolLM2-135M) and 812,558 (Qwen2.5-0.5B) norm-input gradient elements ([section 1](#1-gradient-correctness-bf16)).
-- **Memory-bound:** 88–93 % of L4 nominal DRAM bandwidth; parity with vLLM and `torch.compile`, 5× HF eager at widths ≥2048.
+- **Zero BF16 gradient failures in isolated RMSNorm tests** (tensors from one batch per model, against analytic FP64), where stock PyTorch BF16 fails 986,005 (SmolLM2-135M) and 812,558 (Qwen2.5-0.5B) norm-input gradient elements. Whole-model gradients are not error-free ([section 1](#1-gradient-correctness-bf16)).
+- **Memory-bound:** 88–93 % of peak sustained DRAM throughput on L4; parity with vLLM and `torch.compile`, about 5× HF eager at widths ≥2048 (BF16 eager).
 
 All numbers are **measured** on one NVIDIA L4 (PyTorch 2.14.1+cu130) with the installed wheel. Raw files:
 [`evidence/l4-2026-12-11/`](evidence/l4-2026-12-11); `python benchmarks/summarize.py --check` recomputes every table. [Proof page](https://paapa-kusi.github.io/fused-rmsnorm-cuda/).
 
 ## 1. Gradient correctness (BF16)
 
-Judging against PyTorch-BF16 output is misleading (even an FP32 run fails 8 weights), so both arms are compared with an
-analytic FP64 gradient at the same BF16 inputs, same tolerance ([`gradients/`](evidence/l4-2026-12-11/gradients)):
+Stock BF16 output is itself noisy, so it is not the referee: both arms are compared with an analytic FP64 gradient at the
+same BF16 inputs (one captured batch per model), same tolerance ([`gradients/`](evidence/l4-2026-12-11/gradients)):
 
 | model | norm-input grad: fused / stock failing | norm-weight grad: fused / stock failing |
 |---|---|---|
@@ -31,7 +30,7 @@ analytic FP64 gradient at the same BF16 inputs, same tolerance ([`gradients/`](e
 
 That is the norm kernel alone. In the whole model over 8 real WikiText-2 batches, norm-weight gradients are on par
 with stock, not error-free: relative L2 error vs FP64 averages 2–10 % for **both** arms (means within 0.5 points; single batches reach 15 %),
-and both have 4σ outliers. That comes from BF16 elsewhere in the model, which no norm kernel can remove.
+and both have outliers beyond 4× stock's RMS error. Both arms retain substantial whole-model norm-weight gradient error.
 
 ## 2. Kernel: parity with vLLM and torch.compile (BF16, 8192 rows, median µs of 100 timed calls, eager)
 
@@ -45,15 +44,16 @@ and both have 4σ outliers. That comes from BF16 elsewhere in the model, which n
 
 `ours` writes a new output; `vllm` and `ours_inplace` overwrite their input. Source: [`kernel-bf16/`](evidence/l4-2026-12-11/kernel-bf16), [FP16](evidence/l4-2026-12-11/kernel-fp16).
 
-- **Parity** with `torch.compile`, and with vLLM's kernel in place: ahead at 2048 and 5120, tied at 8192, behind 2.1 %
+- **Parity** with `torch.compile`, and with vLLM's kernel in place: ahead at 2048 and 5120, tied at 8192, behind 2.2 %
   at 1024 and 0.5 % at 4096. 5.1–5.2× eager at 2048–8192 (3.4× at 1024).
-- 12–20 % faster than Liger's RMSNorm kernel **only at widths ≥2048** (2 % slower at 1024). At the model level Liger's full patch wins.
-- It moves the minimum bytes at 229–232 GB/s (timed); Nsight Compute reports 88.0–93.3 % of nominal DRAM peak
-  ([`ncu/forward-bf16.csv`](evidence/l4-2026-12-11/ncu/forward-bf16.csv), one warm launch of the same binary).
+- 12–20 % faster than Liger's RMSNorm kernel **only at widths ≥2048** (eager; 11–20 % under graph replay; 2–3 % slower at
+  1024). At the model level Liger's full patch wins.
+- It moves the minimum bytes at 229–232 GB/s (timed); Nsight Compute reports 88.0–93.3 % of peak sustained DRAM
+  throughput, second BF16 forward launch per width ([`ncu/forward-bf16.csv`](evidence/l4-2026-12-11/ncu/forward-bf16.csv)).
 
-## 3. End-to-end training (SmolLM2-360M, BF16 weights, batch 4 × 2048, 100 steps, two runs per arm)
+## 3. End-to-end training (SmolLM2-360M, BF16 weights, batch 4 × 2048, 100 steps)
 
-| arm | tokens/s | peak VRAM MB | loss @100 |
+| arm | tokens/s | peak allocated MiB | loss @100 |
 |---|---|---|---|
 | stock | 9578 | 17079 | 2.2013 |
 | stock2 | 9382 | 17079 | 2.2012 |
@@ -62,9 +62,9 @@ and both have 4σ outliers. That comes from BF16 elsewhere in the model, which n
 | liger_norm | 11548 | 15208 | 2.2005 |
 | liger_full | 13103 | 9480 | 2.2011 |
 
-Source: [`train/`](evidence/l4-2026-12-11/train). `patch_rms_norm` gives **+21.5 % tokens/s and −1.9 GB peak memory**
-vs stock. The largest loss gap to stock is 0.0019, the size of run-to-run noise (stock vs stock 0.0017, ours vs ours 0.0020). That ties Liger's norm-only patch.
-**Liger's full patch is faster (13.1k tokens/s, 9.5 GB)** because it also fuses RoPE, SwiGLU and the loss; we do not
+Source: [`train/`](evidence/l4-2026-12-11/train). `patch_rms_norm` gives **+21.5 % tokens/s and 1,872 MiB less peak allocated memory**
+vs stock (two runs each; one run per Liger arm). The largest loss gap to stock is 0.0019, the size of run-to-run noise (stock vs stock 0.0017, ours vs ours 0.0020). That ties Liger's norm-only patch.
+**Liger's full patch is faster (13.1k tokens/s, 9,480 MiB)** because it also fuses RoPE, SwiGLU and the loss; we do not
 claim to beat it. One model, one GPU.
 
 ## Reproduce
@@ -72,8 +72,8 @@ claim to beat it. One model, one GPU.
 ```sh
 python -m pytest tests          # 13 tests on L4, log in evidence/l4-2026-12-11/tests.txt (CUDA tests skip without a GPU)
 python benchmarks/kernel_bench.py OUT --dtype bfloat16 && python benchmarks/summarize.py --check
-python benchmarks/gradient_diagnostic.py OUT.json    # also: --model Qwen/Qwen2.5-0.5B
-python benchmarks/train_e2e.py OUT.json --arm ours   # stock | ours | liger_norm | liger_full
+python benchmarks/gradient_diagnostic.py OUT.json    # SmolLM2; Qwen adds: --model Qwen/Qwen2.5-0.5B --revision main --batch 2
+python benchmarks/train_e2e.py OUT.json --arm ours --batch 4 --revision f8027fd0eaeea54caa13c31d31b9fdc459c38b49  # or stock, liger_norm, liger_full
 ```
 
-**Known gaps.** Kernel and gradient files carry hash `c24f5444…`, the shipped `kernels.cu`; train and ncu files predate hash stamping (same source). `__init__.py` has since gained input-shape and CPU in-place checks (no kernel change). Qwen2.5 has no real-model tokens/s. Backward speed is not benchmarked alone. [Colab unit log](evidence/l4-2026-12-11/colab-units.txt).
+**Known gaps.** Kernel and gradient files carry hash `c24f5444…`, the shipped `kernels.cu`; training and profiler captures carry no kernel hash (same source at capture). The Qwen2.5 run records only revision `main`. `__init__.py` has since gained input-shape and CPU in-place checks (no kernel change). Qwen2.5 has no real-model tokens/s. Backward speed is not benchmarked alone. [Colab unit log](evidence/l4-2026-12-11/colab-units.txt).

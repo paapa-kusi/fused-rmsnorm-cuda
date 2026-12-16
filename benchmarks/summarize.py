@@ -1,7 +1,7 @@
-"""Recompute every number the README and index.html quote from the raw L4 captures in evidence/.
+"""Recompute the tables behind README.md from the raw L4 captures in evidence/.
 
     python benchmarks/summarize.py            # print the tables
-    python benchmarks/summarize.py --check    # also fail if README.md or index.html quote a different number
+    python benchmarks/summarize.py --check    # also fail if a README.md table row differs (prose and index.html are not checked)
 
 Medians come from the raw per-call CUDA-event timings (timings.csv), not from the summary files.
 """
@@ -40,7 +40,7 @@ def kernel_table(dtype, mode):
 def train_table():
     arms = ("stock", "stock2", "ours", "ours2", "liger_norm", "liger_full")
     d = {a: json.loads((EV / f"train/{a}.json").read_text()) for a in arms}
-    lines = ["| arm | tokens/s | peak VRAM MB | loss @100 |", "|---|---|---|---|"]
+    lines = ["| arm | tokens/s | peak allocated MiB | loss @100 |", "|---|---|---|---|"]
     for a in arms:
         lines.append(f"| {a} | {d[a]['tokens_per_sec']:.0f} | {d[a]['peak_vram_mb']:.0f} | {d[a]['losses'][-1]:.4f} |")
     gap = lambda x, y: max(abs(p - q) for p, q in zip(d[x]["losses"], d[y]["losses"]))
@@ -57,7 +57,7 @@ def ncu_table():
     for r in rows:
         cells.setdefault(int(r["ID"]), {})[r["Metric Name"]] = float(r["Metric Value"].replace(",", ""))
     med = kernel_medians("bf16")
-    lines = ["| hidden | DRAM read+write MB | duration µs | % of nominal DRAM peak | timed GB/s (ours, eager) |", "|---|---|---|---|---|"]
+    lines = ["| hidden | DRAM read+write MB | duration µs | % of peak sustained DRAM | timed GB/s (ours, eager) |", "|---|---|---|---|---|"]
     for i, h in enumerate(HIDDEN):
         d = cells[2 * i + 1]  # second launch of each size
         lines.append(f"| {h} | {(d['dram__bytes_read.sum'] + d['dram__bytes_write.sum']) / 1e6:.0f} | "
