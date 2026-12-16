@@ -34,9 +34,9 @@
       <h2>BF16 gradients, isolated RMSNorm tests</h2>
       <p class="big">0 failing</p>
       <p>Norm-input gradient elements outside tolerance against an FP64 reference, on tensors from one batch per model: <strong>0</strong> fused vs
-      <strong class="bad">986,005</strong> stock BF16 (<a href="evidence/l4-2026-12-11/gradients/diag-smollm2-135m.json">SmolLM2-135M</a>, 72.0 M elements), and <strong>0</strong> vs <strong class="bad">812,558</strong>
+      <strong class="bad">986,005</strong> for the Hugging Face RMSNorm expression under PyTorch BF16 autograd (<a href="evidence/l4-2026-12-11/gradients/diag-smollm2-135m.json">SmolLM2-135M</a>, 72.0 M elements), and <strong>0</strong> vs <strong class="bad">812,558</strong>
       (<a href="evidence/l4-2026-12-11/gradients/diag-qwen2.5-0.5b.json">Qwen2.5-0.5B</a>). Norm weights: 0 vs 1,847 and 0 vs 2,779.</p>
-      <p class="note">That is the norm kernel alone. Whole-model norm-weight gradients over 8 real batches are on par with stock PyTorch, not error-free: 2–10&nbsp;% mean relative L2 error and outliers in both.</p>
+      <p class="note">That is the norm kernel alone. Whole-model norm-weight gradients over 8 real batches are on par with the unpatched Hugging Face BF16 model, not error-free: 2–10&nbsp;% mean relative L2 error and outliers in both.</p>
     </section>
 
     <section>
@@ -79,7 +79,7 @@
       <p><label for="Liger13103">Liger full patch · 13,103 tokens/s</label></p>
       <meter id="Liger13103" class="ref" min="0" max="13103" value="13103"></meter>
       </figure>
-      <p class="note">+21.5&nbsp;% tokens/s and 1,872 MiB less peak allocated memory than stock, loss within run-to-run noise. A tie with Liger's norm-only patch; Liger's full patch is faster (and uses 9,480 MiB) because it fuses more than the norm. The training captures carry no kernel hash.</p>
+      <p class="note">+21.5&nbsp;% tokens/s and 1,872 MiB less peak allocated memory than stock, loss within run-to-run noise. A tie with Liger's norm-only patch; Liger's full patch is faster (and uses 9,480 MiB); it also replaces RoPE, SwiGLU and the loss. The training captures carry no kernel hash.</p>
     </section>
 
     <nav aria-label="Evidence">

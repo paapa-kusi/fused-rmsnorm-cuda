@@ -1,13 +1,14 @@
 """Recompute the tables behind README.md from the raw L4 captures in evidence/.
 
     python benchmarks/summarize.py            # print the tables
-    python benchmarks/summarize.py --check    # also fail if a README.md table row differs (prose and index.html are not checked)
+    python benchmarks/summarize.py --check    # also fail unless every README.md table is exactly a recomputed one (prose and index.html are not checked)
 
 Medians come from the raw per-call CUDA-event timings (timings.csv), not from the summary files.
 """
 
 import csv
 import io
+import itertools
 import json
 import sys
 from pathlib import Path
@@ -87,13 +88,13 @@ def main():
     for title, table in blocks.items():
         print(f"### {title}\n{table}\n")
     print(json.dumps(facts, indent=1))
-    if "--check" in sys.argv:  # every row of the README's tables must be a row recomputed above
+    if "--check" in sys.argv:  # each README table must be exactly one of the tables recomputed above
         readme = (ROOT / "README.md").read_text()
-        quoted = [line for line in readme.splitlines() if line.startswith("| ") and line.count("|") > 3]
-        known = {line for table in blocks.values() for line in table.splitlines()}
-        stale = [line for line in quoted if line not in known and not line.startswith("| hidden") and "---" not in line]
-        if stale:
-            raise SystemExit("README rows that do not match the recomputed tables:\n" + "\n".join(stale))
+        groups = itertools.groupby(readme.splitlines(), lambda line: line.startswith("|"))
+        quoted = ["\n".join(lines) for is_table, lines in groups if is_table]
+        stale = [table for table in quoted if table not in blocks.values()]
+        if stale or not quoted:
+            raise SystemExit("README tables that do not match a recomputed table:\n" + "\n\n".join(stale))
 
 
 if __name__ == "__main__":
