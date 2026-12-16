@@ -65,6 +65,8 @@ claim to beat it. One model, one GPU.
 
 ## Reproduce
 
+Recorded on an L4 with Python 3.13 and PyTorch 2.14.1+cu130. The pinned Transformers below needs Python 3.11 or later.
+
 ```sh
 python -m pip install . ninja pytest transformers==5.24.1 huggingface_hub pyarrow liger-kernel   # package and script dependencies
 python -m pytest tests          # 13 tests on L4, log in evidence/l4-2026-12-11/tests.txt (CUDA tests skip without a GPU)
