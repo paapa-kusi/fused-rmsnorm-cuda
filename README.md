@@ -13,7 +13,7 @@ y, s = f.add_rms_norm(x, residual, weight, eps)   # y = norm(x + residual) * wei
 ```
 
 - **Zero BF16 gradient failures in isolated RMSNorm tests** (tensors from one batch per model, against analytic FP64), where stock PyTorch BF16 fails 986,005 (SmolLM2-135M) and 812,558 (Qwen2.5-0.5B) norm-input gradient elements. Whole-model gradients are not error-free ([section 1](#1-gradient-correctness-bf16)).
-- **Memory-bound:** 88–93 % of peak sustained DRAM throughput on L4; parity with vLLM and `torch.compile`, about 5× HF eager at widths ≥2048 (BF16 eager).
+- **Memory-bound:** 88–93 % of peak sustained DRAM throughput on L4; parity with vLLM and `torch.compile`, about 5× faster than the same math in eager PyTorch at widths ≥2048 (BF16).
 
 All numbers are **measured** on one NVIDIA L4 (PyTorch 2.14.1+cu130) with the installed wheel. Raw files:
 [`evidence/l4-2026-12-11/`](evidence/l4-2026-12-11); `python benchmarks/summarize.py --check` recomputes every table. [Proof page](https://paapa-kusi.github.io/fused-rmsnorm-cuda/).
@@ -42,13 +42,13 @@ and both have outliers beyond 4× stock's RMS error. Both arms retain substantia
 | 5120 | 7537 | 1454 | 1815 | 1417 | 1447 | 1409 |
 | 8192 | 11996 | 2339 | 2886 | 2293 | 2349 | 2295 |
 
-`ours` writes a new output; `vllm` and `ours_inplace` overwrite their input. Source: [`kernel-bf16/`](evidence/l4-2026-12-11/kernel-bf16), [FP16](evidence/l4-2026-12-11/kernel-fp16).
+`torch_eager` is the HF Llama RMSNorm expression plus residual add in plain PyTorch ops (not the HF module); `torch_compile` is that function under `torch.compile(fullgraph=True)`. `ours` writes a new output; `vllm` and `ours_inplace` overwrite their input. Source: [`kernel-bf16/`](evidence/l4-2026-12-11/kernel-bf16), [FP16](evidence/l4-2026-12-11/kernel-fp16).
 
 - **Parity** with `torch.compile`, and with vLLM's kernel in place: ahead at 2048 and 5120, tied at 8192, behind 2.2 %
-  at 1024 and 0.5 % at 4096. 5.1–5.2× eager at 2048–8192 (3.4× at 1024).
+  at 1024 and 0.5 % at 4096. 5.1–5.2× faster than `torch_eager` at 2048–8192 (3.4× at 1024).
 - 12–20 % lower latency than a separate residual add followed by Liger's RMSNorm (the `liger` column), **only at widths
   ≥2048** (eager; 11–20 % under graph replay; 2–3 % higher at 1024). At the model level Liger's full patch wins.
-- It moves the minimum bytes at 229–232 GB/s (timed); Nsight Compute reports 88.0–93.3 % of peak sustained DRAM
+- Effective bandwidth (minimum activation traffic over median time) is 229–232 GB/s; separately, Nsight Compute reports 88.0–93.3 % of peak sustained DRAM
   throughput, second BF16 forward launch per width ([`ncu/forward-bf16.csv`](evidence/l4-2026-12-11/ncu/forward-bf16.csv)).
 
 ## 3. End-to-end training (SmolLM2-360M, BF16 weights, batch 4 × 2048, 100 steps)
