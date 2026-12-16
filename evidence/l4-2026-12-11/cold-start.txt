@@ -1,0 +1,11 @@
+Cold start on Colab L4, 2026-12-13: fresh clone from GitHub, new venv (system torch), pip install of the clone,
+tests and README check. Script output:
+
+commit 548d53175e2e5e8e730886b265a4e865a12fb42e
+/content/coldstart/venv/lib/python3.13/site-packages/fused_rmsnorm_cuda/__init__.py c24f5444acb69f56c39b672d42bc793db8b075545a635f74037fcc6fe88f789d
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+13 passed, 1 warning in 107.27s (0:01:47)
+summarize --check OK
+| 8192 | 11996 | 2339 | 2886 | 2293 | 2349 | 2295 |
+ours 8192 eager median from raw timings.csv: 2349 over 100 calls
+rc 0 

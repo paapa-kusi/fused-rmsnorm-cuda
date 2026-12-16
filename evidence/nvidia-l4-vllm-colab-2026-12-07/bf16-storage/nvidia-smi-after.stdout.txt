@@ -1,1 +1,0 @@
-[GPU UUID redacted], NVIDIA L4, 580.82.07, 1980, 6251, 76, P0

@@ -1,6 +1,0 @@
-cmake_minimum_required(VERSION 3.24)
-project(fused_rmsnorm LANGUAGES CXX CUDA)
-add_executable(rmsnorm src/rmsnorm.cu)
-set_target_properties(rmsnorm PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED YES)
-enable_testing()
-add_test(NAME rmsnorm_parity COMMAND rmsnorm)

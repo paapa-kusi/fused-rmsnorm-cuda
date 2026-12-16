@@ -1,7 +1,0 @@
-==WARNING== Note: Running with uncontrolled GPU caches. Profiling results may be inconsistent.
-==WARNING== Note: Running with unmodified GPU clocks. If not controlled otherwise, profiling results may be inconsistent.
-==PROF== Connected to process 8841 (/usr/bin/python3.13)
-==PROF== Profiling "shuffle_rms" - 0: Application replay pass 1
-==PROF== Disconnected from process 8841
-==PROF== Creating report from application replay data: 0%...100%
-==PROF== Report: /content/rmsnorm-t4-hpvnwnjc/evidence/4096x8192-candidate_shuffle-eager.ncu-rep

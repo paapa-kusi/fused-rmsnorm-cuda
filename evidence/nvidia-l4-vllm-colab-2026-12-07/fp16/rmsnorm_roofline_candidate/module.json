@@ -1,5 +1,0 @@
-{
-  "name": "rmsnorm_roofline_candidate",
-  "binary": "/content/rmsnorm-l4-vllm-byzuaa6a/evidence/fp16/rmsnorm_roofline_candidate/rmsnorm_roofline_candidate.so",
-  "sha256": "d14e22e31bbeada061784efc6d236eb75fe0520673d4ac9d20892ccf03dd5c1d"
-}

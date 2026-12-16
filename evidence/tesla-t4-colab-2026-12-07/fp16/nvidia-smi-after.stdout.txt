@@ -1,1 +1,0 @@
-[GPU UUID redacted], Tesla T4, 580.82.07, 1530, 5000, 56, P0

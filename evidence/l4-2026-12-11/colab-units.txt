@@ -1,0 +1,10 @@
+Colab compute units, this round (colab CLI `usage`, 2026-12-11)
+balance at start of round : 798 (recorded when the L4 session was opened)
+balance at shutdown       : 788.13
+spent this round          : about 10 units (balance is reported with a short lag)
+runtimes remaining        : 0 (session rms-L4 stopped; `colab sessions` -> no active sessions)
+
+2026-12-13 session (gradient hash stamping + GPU cold start)
+balance before            : 788.13
+balance at shutdown       : 787.78 (reported balance lags; L4 bills 2.73/hr, so expect under 2 units)
+runtimes remaining        : 0 (`colab sessions` -> no active sessions)

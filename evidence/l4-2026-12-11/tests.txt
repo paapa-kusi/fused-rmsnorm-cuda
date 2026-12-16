@@ -1,0 +1,5 @@
+Test suite on the installed wheel, Colab L4, 2026-12-11 (run once, cwd outside the checkout).
+installed kernels.cu sha256: c24f5444acb69f56c39b672d42bc793db8b075545a635f74037fcc6fe88f789d
+command: python -m pytest -q -p no:logging --tb=short tests
+result:  13 passed, 1 warning in 96.77s
+(the warning is PyTorch's AccumulateGrad stream notice raised while CUDA-graph capture is tested)

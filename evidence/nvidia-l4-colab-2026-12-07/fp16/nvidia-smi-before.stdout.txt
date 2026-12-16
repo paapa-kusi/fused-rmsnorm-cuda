@@ -1,1 +1,0 @@
-[GPU UUID redacted], NVIDIA L4, 580.82.07, 330, 405, 62, P8

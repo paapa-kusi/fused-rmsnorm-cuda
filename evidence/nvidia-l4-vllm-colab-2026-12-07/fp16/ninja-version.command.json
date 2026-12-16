@@ -1,7 +1,0 @@
-{
-  "argv": [
-    "/usr/local/bin/ninja",
-    "--version"
-  ],
-  "cwd": "/content"
-}
