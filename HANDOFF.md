@@ -27,4 +27,5 @@ Remaining concerns
   execution, graph capture and compile on CUDA rest on the builder's L4 logs). It also found the README quick-start unpacking three
   values from `add_rms_norm` (returns two) and a 0-D `rms_norm` IndexError; both fixed after the sign-off in a README line and a
   3-line guard. Reviewer and builder are different model families; the reviewer saw the builder's PR text.
-- Merge to `main` and the Pages deploy need Paapa's approval. Colab: all runtimes stopped, about 10 units spent (788.13 left).
+- Paapa approved the merge to `main` and the Pages deploy on 2026-12-15. Colab: all runtimes stopped, about 12 units spent (787.78 left).
+- Kernel tuning is closed, including the 2.1 % gap to vLLM at width 1024.
